@@ -9,3 +9,5 @@ site/fpc/
 atelier/
 depots/
 *.db
+build/
+dist/

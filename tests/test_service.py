@@ -286,6 +286,18 @@ def test_second_depot_et_renommage(groupe, tmp_path):
         at.renommer_groupe("demo", "Groupe_A", "Groupe_B")
     with pytest.raises(ValueError):
         at.renommer_groupe("demo", "Groupe_A", "../x")
+    # casse : même dossier sur macOS / Windows -> refusé, sauf renommage du groupe lui-même
+    for chemin in ("groupe_b", "GROUPE_B"):
+        with pytest.raises(FileExistsError, match="casse"):
+            router(at, "POST", "/api/groupe/importer", {}, {"sujet": "demo", "groupe": chemin, "chemin": str(tmp_path),
+                                                            "remplacer": True})
+        with pytest.raises(FileExistsError, match="casse"):
+            at.importer_groupe("demo", chemin, tmp_path)
+    with pytest.raises(FileExistsError, match="casse"):
+        at.renommer_groupe("demo", "Groupe_A", "groupe_b")
+    at.renommer_groupe("demo", "Groupe_B", "groupe_b")
+    assert (at.racine / "depots/demo/groupe_b").is_dir() and at.etudiant(a["id"])["dossier"].startswith("depots/demo/groupe_b/")
+    at.renommer_groupe("demo", "groupe_b", "Groupe_B")
     # un test ajusté est relancé sur les deux groupes
     at.corriger_groupe("demo", "Groupe_A")
     r = at.modifier_test("demo", "exo2", "statique", test={"nom": "readln", "motif": r"\breadln\b"})

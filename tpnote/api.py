@@ -54,6 +54,11 @@ def modifier_test(at: Atelier, d: dict, progression=None):
 
 def verifier_nouveau_groupe(at: Atelier, d: dict) -> None:
     """Depuis l'interface, importer dans un groupe existant fusionnerait deux dépôts : il faut le demander."""
-    if at.base.groupe(d["sujet"], d["groupe"].strip()) and not d.get("remplacer"):
+    nom = d["groupe"].strip()
+    for g in at.base.groupes_homonymes(d["sujet"], nom):
+        if g["nom"] != nom:
+            raise FileExistsError(f"le groupe {g['nom']} existe déjà (seule la casse diffère de « {nom} ») : "
+                                  "choisissez un autre nom")
+    if at.base.groupe(d["sujet"], nom) and not d.get("remplacer"):
         raise FileExistsError(f"le groupe {d['groupe']} existe déjà pour ce sujet : choisissez un autre nom, "
                               "ou cochez « mettre à jour ce groupe » (notes et commentaires conservés)")

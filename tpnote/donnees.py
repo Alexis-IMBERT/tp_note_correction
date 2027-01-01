@@ -100,6 +100,11 @@ class Base:
         r = self.q("SELECT * FROM groupes WHERE sujet=? AND nom=?", (sujet, nom))
         return r[0] if r else None
 
+    def groupes_homonymes(self, sujet: str, nom: str) -> list[dict]:
+        """Groupes du sujet dont le nom ne diffère de `nom` que par la casse (ou identique) : sur macOS et
+        Windows, leurs dossiers depots/<sujet>/<nom>/ sont le même dossier."""
+        return self.q("SELECT * FROM groupes WHERE sujet=? AND lower(nom)=lower(?)", (sujet, nom))
+
     def creer_groupe(self, sujet: str, nom: str, origine: str) -> int:
         g = self.groupe(sujet, nom)
         if g:

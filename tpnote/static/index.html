@@ -468,6 +468,11 @@ $("#impOk").onclick = async ev => {
     const sujet = $("#impSujet").value, groupe = $("#impGroupe").value.trim();
     const src = window.tpnoteApi ? { source: window.tpnoteSourceImport } : { chemin: $("#impChemin").value.trim() };
     if (window.tpnoteApi && !src.source) throw new Error("choisissez le dossier ou le .zip du dépôt");
+    for (const i of document.querySelectorAll("#impGroupes [data-groupe]")) {     // avant tout renommage
+      const fin = i.value.trim();
+      if (fin.toLowerCase() === groupe.toLowerCase() && !(fin === groupe && i.dataset.groupe === groupe && $("#impMaj").checked))
+        throw new Error(`le groupe « ${fin} » existe déjà pour ce sujet (casse comprise) : choisissez un autre nom, ou cochez « mettre à jour » pour le même groupe`);
+    }
     await appliquerRenommages($("#impGroupes"), sujet);
     const r = await api("/api/groupe/importer", { sujet, groupe, remplacer: $("#impMaj").checked, ...src });
     $("#dlgImport").close(); toast(`${r.etudiants} étudiants importés`);

@@ -231,9 +231,10 @@ function dessinerAjoutDepot(depot, atelier, sujets, nouveau, g) {
     const sujet = choix(), groupe = $("#aGroupe").value.trim();
     try {
       if (sujet) {
-        if (sujets.find(s => s.id === sujet).groupes.some(x => x.nom === groupe) &&
-            ![...document.querySelectorAll("#aGroupes [data-groupe]")].some(i => i.dataset.groupe === groupe && i.value.trim() !== groupe))
-          throw new Error(`le groupe « ${groupe} » existe déjà pour ce sujet : donnez un autre nom à l'un des deux`);
+        // noms après renommage, sans tenir compte de la casse (même dossier sur macOS / Windows)
+        const finaux = [...document.querySelectorAll("#aGroupes [data-groupe]")].map(i => i.value.trim().toLowerCase());
+        if (finaux.includes(groupe.toLowerCase()))
+          throw new Error(`le groupe « ${groupe} » existe déjà pour ce sujet (casse comprise) : donnez un autre nom à l'un des deux`);
         await appliquerRenommages($("#aGroupes"), sujet);
       }
       accueil.hidden = true;

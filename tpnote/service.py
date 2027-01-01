@@ -199,6 +199,9 @@ class Atelier:
         self.sujet(sujet_id)
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", groupe):
             raise ValueError("nom de groupe : lettres, chiffres, - _ . uniquement")
+        autres = [g["nom"] for g in self.base.groupes_homonymes(sujet_id, groupe) if g["nom"] != groupe]
+        if autres:                            # même dossier sur un système de fichiers insensible à la casse
+            raise FileExistsError(f"le groupe {autres[0]} existe déjà (seule la casse diffère de « {groupe} »)")
         source = Path(source).expanduser()
         if not source.exists():
             raise FileNotFoundError(source)
@@ -236,14 +239,20 @@ class Atelier:
         g = self._groupe(sujet_id, groupe)
         if nouveau == groupe:
             return dict(sujet=sujet_id, groupe=nouveau)
-        if self.base.groupe(sujet_id, nouveau):
-            raise FileExistsError(f"le groupe {nouveau} existe déjà pour ce sujet")
+        casse = nouveau.lower() == groupe.lower()      # « b » -> « B » : même dossier sur macOS / Windows
+        if [h for h in self.base.groupes_homonymes(sujet_id, nouveau) if h["id"] != g["id"]]:
+            raise FileExistsError(f"le groupe {nouveau} existe déjà pour ce sujet (casse comprise)")
         base = self.racine / "depots" / sujet_id
         avant, apres = base / groupe, base / nouveau
-        if apres.exists():
+        if apres.exists() and not casse:
             raise FileExistsError(f"le dossier {apres.relative_to(self.racine)} existe déjà")
         if avant.exists():
-            avant.rename(apres)
+            if casse:                                  # en deux temps, valable que la casse compte ou non
+                tmp = base / f".renommage-{g['id']}"
+                avant.rename(tmp)
+                tmp.rename(apres)
+            else:
+                avant.rename(apres)
         pa, pn = str(avant.relative_to(self.racine)) + "/", str(apres.relative_to(self.racine)) + "/"
         try:
             with self.base._verrou, self.base.cx:

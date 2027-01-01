@@ -29,7 +29,8 @@ def main() -> None:
     out.mkdir(parents=True)
 
     # page : l'interface de `tpnote web`, branchée sur Python dans le navigateur
-    info = json.dumps({"version": a.version, "canal": a.canal}, ensure_ascii=False)
+    # « </ » échappé : une version (nom de tag) ne peut pas fermer le <script>
+    info = json.dumps({"version": a.version, "canal": a.canal}, ensure_ascii=False).replace("</", "<\\/")
     html = (RACINE / "tpnote" / "static" / "index.html").read_text(encoding="utf-8")
     html = html.replace("</head>", f'<link rel="icon" href="data:,">\n<link rel="stylesheet" href="site.css">\n'
                                    f"<script>window.TPNOTE_NAVIGATEUR = true; window.TPNOTE_INFO = {info};</script>\n</head>", 1)

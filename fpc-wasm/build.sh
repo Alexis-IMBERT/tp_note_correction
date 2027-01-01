@@ -19,13 +19,15 @@ git -C src fetch -q --depth 1 origin "$FPC_COMMIT"
 git -C src checkout -q FETCH_HEAD
 
 # 1) compilateur croisé + unités pour la cible wasm32-wasip1
-if [ ! -x inst/lib/fpc/3.3.1/ppcrosswasm32 ]; then
+CROISE=$(ls -d inst/lib/fpc/*/ppcrosswasm32 2>/dev/null | head -1 || true)
+if [ -z "$CROISE" ]; then
   rm -rf croise && cp -r src croise
   make -C croise -j"$(nproc)" clean all OS_TARGET=wasip1 CPU_TARGET=wasm32 BINUTILSPREFIX= OPT="-O-" PP=fpc > croise.log 2>&1
   test -x croise/compiler/ppcrosswasm32 || { tail -40 croise.log; exit 1; }
   make -C croise crossinstall OS_TARGET=wasip1 CPU_TARGET=wasm32 INSTALL_PREFIX="$TRAVAIL/inst" >> croise.log 2>&1
 fi
-UNITES="$TRAVAIL/inst/lib/fpc/3.3.1/units/wasm32-wasip1"
+CROISE="$TRAVAIL/$(cd "$TRAVAIL" && ls -d inst/lib/fpc/*/ppcrosswasm32 | head -1)"   # inst/lib/fpc/<version>/
+UNITES="$(dirname "$CROISE")/units/wasm32-wasip1"
 
 # 2) le compilateur lui-même en WebAssembly : le « make all » croisé ci-dessus le produit aussi
 #    (compiler/ppcwasm32.wasm, compilateur FPC exécutable sous WASI)
@@ -33,7 +35,7 @@ test -f croise/compiler/ppcwasm32.wasm || { tail -40 croise.log; exit 1; }
 
 # 3) unité crt minimale
 mkdir -p crt
-"$TRAVAIL/inst/lib/fpc/3.3.1/ppcrosswasm32" -Twasip1 -O- -Ur -FU"$TRAVAIL/crt" -Fu"$UNITES/rtl" "$ICI/crt.pas" > /dev/null
+"$CROISE" -Twasip1 -O- -Ur -FU"$TRAVAIL/crt" -Fu"$UNITES/rtl" "$ICI/crt.pas" > /dev/null
 
 # 4) paquet pour le site
 cp croise/compiler/ppcwasm32.wasm "$SORTIE/ppcwasm32.wasm"

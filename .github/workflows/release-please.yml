@@ -21,10 +21,10 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # un tag créé avec GITHUB_TOKEN ne déclenche pas d'autre workflow : on appelle Pages directement
+  # Pages après release-please, à chaque push sur main : préprod à jour, et stable sur le tag
+  # qui vient d'être créé le cas échéant (un tag créé avec GITHUB_TOKEN ne déclenche aucun workflow)
   pages:
     needs: release-please
-    if: needs.release-please.outputs.cree == 'true'
     permissions:
       contents: read
       pages: write

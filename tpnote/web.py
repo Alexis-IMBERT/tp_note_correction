@@ -18,6 +18,7 @@ from .api import router
 from .service import Atelier
 
 STATIQUE = Path(__file__).parent / "static"
+HOTES_LOCAUX = {"127.0.0.1", "localhost", "::1"}
 
 
 class Taches:
@@ -75,6 +76,10 @@ def creer_gestionnaire(at: Atelier):
             try:
                 if methode == "GET" and u.path in ("/", "/index.html"):
                     return self._envoyer(200, (STATIQUE / "index.html").read_bytes(), "text/html; charset=utf-8")
+                # rebinding DNS : un domaine extérieur qui pointerait vers 127.0.0.1 n'est pas servi
+                hote = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+                if hote not in HOTES_LOCAUX | {self.server.server_address[0]}:
+                    return self._json({"erreur": "hôte refusé"}, 403)
                 if methode == "POST" and self.headers.get("Origin") not in (None, f"http://{self.headers.get('Host')}"):
                     return self._json({"erreur": "origine refusée"}, 403)   # pas d'écriture depuis un autre site
                 r = self._route(methode, u.path, q)

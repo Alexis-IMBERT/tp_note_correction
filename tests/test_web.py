@@ -56,3 +56,13 @@ def test_parcours_complet(url):
     assert d["exos"]["exo1"]["note"] == 10 and d["fichiers"][0]["source"].startswith("program")
     csv = urllib.request.urlopen(url + "/api/export.csv?sujet=demo&groupe=C").read().decode("utf-8-sig")
     assert csv.startswith("nom;prenom;")
+
+
+def test_hote_refuse(url):
+    """Rebinding DNS : un nom d'hôte extérieur pointant vers 127.0.0.1 n'est pas servi."""
+    port = url.rsplit(":", 1)[1]
+    req = urllib.request.Request(url + "/api/sujets", headers={"Host": f"attaquant.example:{port}"})
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(req)
+    assert e.value.code == 403
+    assert get(url.replace("127.0.0.1", "localhost") + "/api/sujets")[0]["id"] == "demo"

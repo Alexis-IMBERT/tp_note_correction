@@ -24,7 +24,8 @@ const pret = demarrer();
 // Signature des fichiers partagés avec la CLI : si elle change, quelqu'un d'autre a écrit
 // dans le dossier (CLI, autre onglet) et on remonte le dossier avant de lire ou d'écrire
 // (sinon syncfs() réécrirait sur le disque des versions périmées).
-// Surveillés : tpnote.db, sujets/ et depots/ (nombre, taille et date de tous les fichiers).
+// Surveillés : tpnote.db et sujets/ avant chaque requête (peu de fichiers) ; depots/ en entier
+// (toutes les copies) seulement avant une écriture et lors de la vérification périodique.
 async function parcourir(h, chemin, parties) {
   for await (const [nom, e] of h.entries()) {
     if (e.kind === "directory") { if (nom !== "__pycache__") await parcourir(e, `${chemin}${nom}/`, parties); continue; }
@@ -32,15 +33,19 @@ async function parcourir(h, chemin, parties) {
     parties.push(`${chemin}${nom}:${f.size}:${f.lastModified}`);
   }
 }
-async function lireSignature() {
+async function signatureDe(dossiers) {
   const parties = [];
-  try { const f = await (await dossier.getFileHandle("tpnote.db")).getFile(); parties.push(`tpnote.db:${f.size}:${f.lastModified}`); }
-  catch { parties.push("tpnote.db:absent"); }
-  for (const d of ["sujets", "depots"]) {
+  for (const d of dossiers) {
+    if (d === "tpnote.db") {
+      try { const f = await (await dossier.getFileHandle(d)).getFile(); parties.push(`${d}:${f.size}:${f.lastModified}`); }
+      catch { parties.push(d + ":absent"); }
+      continue;
+    }
     try { await parcourir(await dossier.getDirectoryHandle(d), d + "/", parties); } catch { parties.push(d + ":absent"); }
   }
   return parties.sort().join("|");
 }
+const lireSignature = async () => ({ legere: await signatureDe(["tpnote.db", "sujets"]), depots: await signatureDe(["depots"]) });
 
 async function monter() {
   if (monte) { nav.fermer(); py.FS.unmount(RACINE); monte = null; }
@@ -52,9 +57,10 @@ async function monter() {
   return info;
 }
 
-async function rechargerSiExterne() {
-  const s = await lireSignature();
-  if (s === signature) return false;
+async function rechargerSiExterne(complet = true) {
+  const legere = await signatureDe(["tpnote.db", "sujets"]);
+  const depots = complet ? await signatureDe(["depots"]) : signature.depots;
+  if (legere === signature.legere && depots === signature.depots) return false;
   await monter();
   return true;
 }
@@ -104,7 +110,7 @@ async function traiter({ type, ...m }) {
   }
   if (type === "requete") {
     if (!monte) throw new Error("aucun dossier ouvert");
-    await rechargerSiExterne();
+    await rechargerSiExterne(m.methode === "POST");     // écriture : vérification complète (syncfs)
     const corps = m.corps ? { ...m.corps } : null;
     if (corps && corps.source) { corps.chemin = await versTmp(corps.source); delete corps.source; }
     const prog = (fait, total, courant) => postMessage({ type: "progression", id: m.id, fait, total, courant });

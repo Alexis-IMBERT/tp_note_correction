@@ -2,9 +2,9 @@
 #   /          version stable = dernier tag de version (créé par release-please)
 #   /preprod/  branche main, pour tester avant une version
 name: Pages
+# Déclenché uniquement par release-please.yml (après la création éventuelle du tag, pour que
+# « stable » voie toujours le dernier tag) ou à la main.
 on:
-  push:
-    branches: [main]
   workflow_call:
   workflow_dispatch:
 

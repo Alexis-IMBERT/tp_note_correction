@@ -122,3 +122,14 @@ def test_nouveau_sujet_et_verification(atelier):
     assert v["ok"]                                  # squelette : compile, aucun test
     with pytest.raises(FileExistsError):
         atelier.nouveau_sujet("essai")
+
+
+def test_import_zip_sans_sortie_du_dossier(atelier, tmp_path):
+    """Un zip de dépôt avec des entrées « ../ » n'écrit rien hors de depots/."""
+    z = tmp_path / "depot.zip"
+    with zipfile.ZipFile(z, "w") as f:
+        f.writestr("Alice MARTIN_1_assignsubmission_file/exo1.pas", FAC)
+        f.writestr("../../evasion.txt", "non")
+    r = atelier.importer_groupe("demo", "Z", z)
+    assert r["etudiants"] == 1
+    assert not any(p.name == "evasion.txt" for p in tmp_path.rglob("*"))

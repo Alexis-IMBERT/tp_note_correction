@@ -54,6 +54,16 @@ def est_source_pascal(p: Path) -> bool:
     return b"\0" not in data and re.search(rb"(?i)\bprogram\b|\bbegin\b", data) is not None
 
 
+def _extraire(archive: Path, dest: Path) -> None:
+    """Décompresse `archive` dans `dest` en ignorant les entrées qui sortiraient de `dest` (« ../ »)."""
+    base = dest.resolve()
+    with zipfile.ZipFile(archive) as f:
+        for m in f.infolist():
+            if not (dest / m.filename).resolve().is_relative_to(base):
+                continue
+            f.extract(m, dest)
+
+
 def extraire_zips(dossier: Path) -> None:
     """Décompresse récursivement les .zip d'un dossier (à côté, dans <nom>_zip/)."""
     for z in list(dossier.rglob("*")):
@@ -62,12 +72,7 @@ def extraire_zips(dossier: Path) -> None:
             if dest.exists():
                 continue
             try:
-                with zipfile.ZipFile(z) as f:
-                    for m in f.infolist():          # protection contre les chemins « ../ »
-                        cible = (dest / m.filename).resolve()
-                        if not str(cible).startswith(str(dest.resolve())):
-                            continue
-                        f.extract(m, dest)
+                _extraire(z, dest)
             except zipfile.BadZipFile:
                 continue
             extraire_zips(dest)
@@ -166,8 +171,7 @@ class Atelier:
             shutil.rmtree(dest)
         dest.mkdir(parents=True)
         if source.is_file() and source.suffix.lower() == ".zip":
-            with zipfile.ZipFile(source) as f:
-                f.extractall(dest)
+            _extraire(source, dest)
         else:
             shutil.copytree(source, dest, dirs_exist_ok=True)
         # un dossier unique qui englobe tout (zip Moodle) : on descend

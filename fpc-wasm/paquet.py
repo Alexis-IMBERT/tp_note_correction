@@ -6,12 +6,13 @@ Usage : python3 paquet.py sortie.bin.gz nom=dossier [nom=dossier ...]
 """
 import gzip
 import json
+import re
 import struct
 import sys
 from pathlib import Path
 
-# pages de codes inutiles en TP (réduisent le téléchargement)
-EXCLUS = ("cp", "unicodedata")
+# pages de codes cpNNN (cp1252, cp437…) : inutiles en TP, retirées pour réduire le téléchargement.
+# unicodedata est gardé volontairement (utilisé par character, fpwidestring…).
 
 
 def main() -> None:
@@ -20,7 +21,7 @@ def main() -> None:
     for paire in paires:
         nom, dossier = paire.split("=", 1)
         for f in sorted(Path(dossier).iterdir()):
-            if f.suffix not in (".ppu", ".o") or (nom == "rtl" and f.stem.startswith(EXCLUS) and f.stem[2:3].isdigit()):
+            if f.suffix not in (".ppu", ".o") or (nom == "rtl" and re.fullmatch(r"cp\d+", f.stem)):
                 continue
             data = f.read_bytes()
             index[f"{nom}/{f.name}"] = [pos, len(data)]

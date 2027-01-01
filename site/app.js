@@ -168,7 +168,7 @@ function dessinerDepot(depot, n) {
       dans ce dépôt. Ils ne servent pas : vous pouvez les supprimer.</div>` : ""}
     <form id="fDepot" class="grille">
       <label>Titre du sujet <input id="dTitre" value="TP noté${annee ? " " + esc(annee) : ""}" required></label>
-      <label>Groupe <input id="dGroupe" value="${esc(groupe)}" required pattern="[A-Za-z0-9_.\-]+" style="width:80px"></label>
+      <label>Groupe <input id="dGroupe" value="${esc(groupe)}" required pattern="[A-Za-z0-9_.\\-]+" style="width:80px"></label>
       <label>Nombre d'exercices <input id="dNb" type="number" min="1" max="9" value="2" style="width:60px"></label>
       <div id="dExos"></div>
       <p class="petit">Sans tests : chaque copie est compilée, puis vous saisissez commentaires et notes. Chaque fichier est rattaché à un exercice
@@ -199,15 +199,58 @@ function dessinerDepot(depot, n) {
     const exercices = [...document.querySelectorAll("#dExos .exo")].map(d => ({ titre: d.querySelector(".t").value, mots_cles: d.querySelector(".m").value }));
     const titre = $("#dTitre").value, g = $("#dGroupe").value.trim();
     if (!await ouvrir(atelier, false)) return;
-    try {
-      const { sujet } = await tpnoteApi("/api/sujet/rapide", { titre, exercices });
-      const r = await tpnoteApi("/api/groupe/importer", { sujet, groupe: g, source: depot });
-      history.replaceState(null, "", "#" + new URLSearchParams({ sujet, groupe: g }));
-      window.dispatchEvent(new Event("tpnote-pret"));
-      toast(`${r.etudiants} copie(s) importée(s) : compilation…`);
-      setTimeout(() => corriger(null), 500);
-    } catch (e) { toast("Erreur : " + e.message); window.dispatchEvent(new Event("tpnote-pret")); }
+    let sujets = [];
+    try { sujets = await tpnoteApi("/api/sujets"); } catch {}
+    if (!sujets.length) return importerDepot(depot, { titre, exercices }, g);
+    dessinerAjoutDepot(depot, atelier, sujets, { titre, exercices }, g);
   };
+}
+
+// L'atelier choisi contient déjà un ou des sujets : on propose d'y ajouter ce dépôt comme un autre groupe
+// (même sujet, mêmes tests), et de nommer à ce moment les groupes existants et le nouveau.
+function dessinerAjoutDepot(depot, atelier, sujets, nouveau, g) {
+  accueil.hidden = false;
+  const avecGroupes = sujets.filter(s => s.groupes.length), defaut = (avecGroupes[0] || sujets[0]).id;
+  accueil.innerHTML = `<div class="carte-accueil"><h2>Ajouter « ${esc(depot.name)} » à « ${esc(atelier.name)} »</h2>
+    <form id="fAjout" class="grille">
+      <p class="petit">Plusieurs groupes d'un même sujet partagent les exercices et les tests : un test ajouté ou corrigé est relancé sur les copies de tous les groupes.</p>
+      ${sujets.map(s => `<label class="ligne"><input type="radio" name="aSujet" value="${esc(s.id)}" ${s.id === defaut ? "checked" : ""} style="width:auto">
+        <b>${esc(s.titre)}</b> <span class="petit">(${s.groupes.length ? s.groupes.map(x => esc(x.nom)).join(", ") : "aucun groupe"})</span></label>`).join("")}
+      <label class="ligne"><input type="radio" name="aSujet" value="" style="width:auto"> nouveau sujet « ${esc(nouveau.titre)} »</label>
+      <div id="aGroupes"></div>
+      <label>Nom de ce groupe <input id="aGroupe" value="${esc(g)}" required pattern="[A-Za-z0-9_.\\-]+" style="width:160px"></label>
+      <p><button class="primaire" id="aOk">Importer ce groupe</button> <button type="button" class="lien" id="aRetour">Retour</button></p>
+      <div id="aMsg"></div>
+    </form></div>`;
+  const choix = () => (document.querySelector("[name=aSujet]:checked") || {}).value;
+  const maj = () => { etat.sujets = sujets; choix() ? dessinerRenommages($("#aGroupes"), choix()) : ($("#aGroupes").innerHTML = ""); };
+  document.querySelectorAll("[name=aSujet]").forEach(r => r.onchange = maj); maj();
+  $("#aRetour").onclick = () => dessinerAccueil();
+  $("#fAjout").onsubmit = async ev => {
+    ev.preventDefault();
+    const sujet = choix(), groupe = $("#aGroupe").value.trim();
+    try {
+      if (sujet) {
+        if (sujets.find(s => s.id === sujet).groupes.some(x => x.nom === groupe) &&
+            ![...document.querySelectorAll("#aGroupes [data-groupe]")].some(i => i.dataset.groupe === groupe && i.value.trim() !== groupe))
+          throw new Error(`le groupe « ${groupe} » existe déjà pour ce sujet : donnez un autre nom à l'un des deux`);
+        await appliquerRenommages($("#aGroupes"), sujet);
+      }
+      accueil.hidden = true;
+      await importerDepot(depot, sujet ? { sujet } : nouveau, groupe);
+    } catch (e) { accueil.hidden = false; $("#aMsg").innerHTML = `<div class="alerte">${esc(e.message)}</div>`; }
+  };
+}
+
+async function importerDepot(depot, quoi, g) {
+  try {
+    const sujet = quoi.sujet || (await tpnoteApi("/api/sujet/rapide", { titre: quoi.titre, exercices: quoi.exercices })).sujet;
+    const r = await tpnoteApi("/api/groupe/importer", { sujet, groupe: g, source: depot });
+    history.replaceState(null, "", "#" + new URLSearchParams({ sujet, groupe: g }));
+    window.dispatchEvent(new Event("tpnote-pret"));
+    toast(`${r.etudiants} copie(s) importée(s) : compilation…`);
+    setTimeout(() => corriger(null), 500);
+  } catch (e) { toast("Erreur : " + e.message); window.dispatchEvent(new Event("tpnote-pret")); throw e; }
 }
 
 async function ouvrir(handle, pret = true) {
@@ -258,11 +301,13 @@ $("#btDossier").onclick = () => { clearInterval(surveillance); dessinerAccueil()
 $("#impChemin").hidden = true; $("#impChemin").required = false; $("#impNav").hidden = false;
 const choisi = (src, txt) => { window.tpnoteSourceImport = src; $("#impChoix").textContent = txt; };
 $("#btImporter").addEventListener("click", () => choisi(null, "aucun choix"));
-$("#impDossier").onclick = async () => { try { const h = await showDirectoryPicker({ id: "tpnote-depot" }); choisi(h, "📁 " + h.name); } catch {} };
+const groupeDuNom = n => (n.match(/groupe\s*([A-Za-z0-9]+)/i) || [])[1] || "";
+$("#impDossier").onclick = async () => { try { const h = await showDirectoryPicker({ id: "tpnote-depot" }); choisi(h, "📁 " + h.name);
+  if (!$("#impGroupe").value.trim()) $("#impGroupe").value = groupeDuNom(h.name); } catch {} };
 $("#impZip").onclick = async () => {
   try { const [h] = await showOpenFilePicker({ id: "tpnote-depot", types: [{ description: "Archive zip", accept: { "application/zip": [".zip"] } }] });
     const f = await h.getFile(); choisi(f, "🗜 " + f.name); } catch {}
 };
 
 dessinerAccueil();
-window.tpnoteTest = { ouvrir, envoyer, choisir, nature };   // tests automatiques (tests/site)
+window.tpnoteTest = { ouvrir, envoyer, choisir, nature, dessinerAjoutDepot };   // tests automatiques (tests/site)

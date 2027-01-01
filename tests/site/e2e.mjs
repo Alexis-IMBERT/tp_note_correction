@@ -172,6 +172,38 @@ try {
   verifier(aj.defs.exercices[0].execution.length === 1 && aj.defs.exercices[0].ajustes.includes("execution") &&
            aj.tab.etudiants.every(l => l.exos.exo1.tests_total === 1 && l.exos.exo1.tests_ok === 1 && l.exos.exo2.tests_total === 0) &&
            !aj.etat.includes("Erreur"), "test ajouté depuis l'interface, relancé sur toutes les copies de exo1 seulement " + aj.etat);
+
+  // ---- second dépôt Moodle ajouté au même sujet ; les groupes sont nommés à ce moment-là
+  const deux = await page.evaluate(async (fac, voy, sujet) => {
+    const q = s => document.querySelector(s), attendre = ms => new Promise(r => setTimeout(r, ms));
+    const racine = await navigator.storage.getDirectory();
+    await racine.removeEntry("depotC", { recursive: true }).catch(() => {});
+    const dep = await racine.getDirectoryHandle("depotC", { create: true });
+    for (const [d, f, c] of [["Eve NOEL_1000003_assignsubmission_file", "tp_ex1.pas", fac], ["Eve NOEL_1000003_assignsubmission_file", "tp_ex2.pas", voy],
+                             ["Yan ROUX_1000004_assignsubmission_file", "exo1.pas", fac]]) {
+      const w = await (await (await dep.getDirectoryHandle(d, { create: true })).getFileHandle(f, { create: true })).createWritable();
+      await w.write(c); await w.close();
+    }
+    tpnoteTest.dessinerAjoutDepot(dep, await racine.getDirectoryHandle("atelier"), await tpnoteApi("/api/sujets"), { titre: "autre", exercices: [{}] }, "");
+    q(`[name=aSujet][value="${sujet}"]`).checked = true; q(`[name=aSujet][value="${sujet}"]`).dispatchEvent(new Event("change"));
+    const renommable = !!q('#aGroupes [data-groupe="B"]');
+    q("#aGroupe").value = "B";                                           // même nom sans renommer : refusé
+    q("#fAjout").requestSubmit(); await attendre(300);
+    const refus = q("#aMsg").textContent;
+    q('#aGroupes [data-groupe="B"]').value = "groupe_B"; q("#aGroupe").value = "groupe_C";
+    q("#fAjout").requestSubmit();
+    let tab;
+    for (let i = 0; i < 300; i++) { await attendre(300);
+      try { tab = await tpnoteApi(`/api/groupe?sujet=${sujet}&groupe=groupe_C`); if (tab.etudiants.every(l => l.exos.exo1.compile)) break; } catch {} }
+    const groupes = (await tpnoteApi("/api/sujets")).find(s => s.id === sujet).groupes.map(g => `${g.nom}:${g.etudiants}`).join(",");
+    const ancien = await tpnoteApi(`/api/groupe?sujet=${sujet}&groupe=groupe_B`);
+    return { renommable, refus, groupes, tab, ancien };
+  }, FAC, VOY, brut.sujet);
+  verifier(deux.renommable && deux.refus.includes("existe déjà"), "2e dépôt : groupe existant renommable, nom en double refusé");
+  verifier(deux.groupes === "groupe_B:2,groupe_C:2", "2e dépôt ajouté au même sujet, premier groupe renommé : " + deux.groupes);
+  verifier(deux.tab.etudiants.length === 2 && deux.tab.etudiants.every(l => l.exos.exo1.compile && l.exos.exo1.tests_total === 1),
+           "nouveau groupe compilé avec les tests ajustés du sujet");
+  verifier(deux.ancien.etudiants.length === 2 && deux.ancien.etudiants.every(l => l.exos.exo1.tests_total === 1), "groupe renommé : copies et résultats conservés");
 } finally {
   await navigateur.close(); srv.close();
 }

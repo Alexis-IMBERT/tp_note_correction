@@ -183,7 +183,8 @@ class Atelier:
     # --------------------------------------------------------------- groupes
     def groupes(self, sujet_id: str | None = None) -> list[dict]:
         if sujet_id:
-            return self.base.q("SELECT * FROM groupes WHERE sujet=? ORDER BY nom", (sujet_id,))
+            return self.base.q("SELECT g.*, (SELECT COUNT(*) FROM etudiants e WHERE e.groupe_id = g.id) AS etudiants "
+                               "FROM groupes g WHERE sujet=? ORDER BY nom", (sujet_id,))
         return self.base.q("SELECT * FROM groupes ORDER BY sujet, nom")
 
     def _groupe(self, sujet_id: str, groupe: str) -> dict:
@@ -226,6 +227,36 @@ class Atelier:
             self.base.etudiant_id(gid, nc, nom, prenom, str(d.relative_to(self.racine)))
             n += 1
         return dict(sujet=sujet_id, groupe=groupe, etudiants=n, dossier=str(dest))
+
+    def renommer_groupe(self, sujet_id: str, groupe: str, nouveau: str) -> dict:
+        """Renomme un groupe : base (étudiants, notes et commentaires suivent) et dossier depots/<sujet>/<groupe>/."""
+        nouveau = nouveau.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", nouveau):
+            raise ValueError("nom de groupe : lettres, chiffres, - _ . uniquement")
+        g = self._groupe(sujet_id, groupe)
+        if nouveau == groupe:
+            return dict(sujet=sujet_id, groupe=nouveau)
+        if self.base.groupe(sujet_id, nouveau):
+            raise FileExistsError(f"le groupe {nouveau} existe déjà pour ce sujet")
+        base = self.racine / "depots" / sujet_id
+        avant, apres = base / groupe, base / nouveau
+        if apres.exists():
+            raise FileExistsError(f"le dossier {apres.relative_to(self.racine)} existe déjà")
+        if avant.exists():
+            avant.rename(apres)
+        pa, pn = str(avant.relative_to(self.racine)) + "/", str(apres.relative_to(self.racine)) + "/"
+        try:
+            with self.base._verrou, self.base.cx:
+                self.base.cx.execute("UPDATE groupes SET nom=? WHERE id=?", (nouveau, g["id"]))
+                for e in self.base.cx.execute("SELECT id, dossier FROM etudiants WHERE groupe_id=?", (g["id"],)).fetchall():
+                    if e["dossier"].startswith(pa):
+                        self.base.cx.execute("UPDATE etudiants SET dossier=? WHERE id=?",
+                                             (pn + e["dossier"][len(pa):], e["id"]))
+        except Exception:
+            if apres.exists() and not avant.exists():
+                apres.rename(avant)                       # la base n'a pas changé : on remet le dossier
+            raise
+        return dict(sujet=sujet_id, groupe=nouveau)
 
     def corriger_groupe(self, sujet_id: str, groupe: str, etudiants: list[int] | None = None,
                         progression: Callable[[int, int, str], None] | None = None,

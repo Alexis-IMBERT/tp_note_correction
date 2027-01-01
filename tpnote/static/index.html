@@ -102,7 +102,7 @@ kbd { font: 11px var(--mono); border: 1px solid var(--bord); border-radius: 3px;
   <button id="btCorriger" title="Compiler et tester toutes les copies du groupe">▶ Compiler et tester</button>
   <span id="progression" class="petit"></span>
   <span class="espace"></span>
-  <button id="btImporter">+ Importer un groupe</button>
+  <button id="btImporter" title="Importer un dépôt Moodle (un autre groupe) pour ce sujet">+ Ajouter un groupe</button>
   <button id="btExporter">Exporter CSV</button>
   <button id="btSujets">Sujets…</button>
 </header>
@@ -113,9 +113,11 @@ kbd { font: 11px var(--mono); border: 1px solid var(--bord); border-radius: 3px;
 
 <dialog id="dlgImport">
   <form method="dialog">
-    <h3>Importer un groupe</h3>
+    <h3>Ajouter un groupe (dépôt Moodle)</h3>
     <label>Sujet</label><select id="impSujet"></select>
-    <label>Nom du groupe (ex. C, I)</label><input type="text" id="impGroupe" required>
+    <div id="impGroupes"></div>
+    <label>Nom du nouveau groupe (ex. A, C, I)</label><input type="text" id="impGroupe" required>
+    <label><input type="checkbox" id="impMaj" style="width:auto"> s'il existe déjà, mettre à jour ce groupe (copies remplacées, notes et commentaires conservés)</label>
     <label>Chemin du dépôt Moodle (dossier décompressé ou .zip)</label>
     <input type="text" id="impChemin" placeholder="/Users/…/STPI - I1-Dépôt groupe C" required>
     <div id="impNav" class="ligne" hidden>
@@ -435,17 +437,39 @@ $("#btExporter").onclick = async () => {
     a.download = f.nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   } catch (e) { erreur(e); }
 };
+// Groupes existants d'un sujet, renommables au moment d'en ajouter un autre (ex. « B » → « groupe_B »).
+function dessinerRenommages(zone, sujet) {
+  const s = etat.sujets.find(x => x.id === sujet), gs = s ? s.groupes : [];
+  zone.innerHTML = gs.length ? `<label>Groupes déjà importés pour ce sujet (renommables)</label>` + gs.map(g =>
+    `<div class="ligne"><input type="text" data-groupe="${esc(g.nom)}" value="${esc(g.nom)}" style="width:160px" pattern="[A-Za-z0-9_.\\-]+">
+      <span class="petit">${g.etudiants ?? "?"} copie(s)</span></div>`).join("") : "";
+}
+async function appliquerRenommages(zone, sujet) {
+  const faits = [];
+  for (const i of zone.querySelectorAll("[data-groupe]")) {
+    const nouveau = i.value.trim();
+    if (nouveau && nouveau !== i.dataset.groupe) {
+      await api("/api/groupe/renommer", { sujet, groupe: i.dataset.groupe, nouveau });
+      if (etat.sujet === sujet && etat.groupe === i.dataset.groupe) etat.groupe = nouveau;
+      faits.push(`${i.dataset.groupe} → ${nouveau}`); i.dataset.groupe = nouveau;
+    }
+  }
+  return faits;
+}
 $("#btImporter").onclick = () => {
   if (!etat.sujets.length) { toast("Créez d'abord un sujet (bouton « Sujets… »), même sans tests"); dessinerSujets(); $("#dlgSujets").showModal(); return; }
-  $("#impSujet").value = etat.sujet; $("#dlgImport").showModal();
+  $("#impSujet").value = etat.sujet; $("#impGroupe").value = ""; $("#impMaj").checked = false;
+  dessinerRenommages($("#impGroupes"), etat.sujet); $("#dlgImport").showModal();
 };
+$("#impSujet").onchange = e => dessinerRenommages($("#impGroupes"), e.target.value);
 $("#impOk").onclick = async ev => {
   ev.preventDefault();
   try {
     const sujet = $("#impSujet").value, groupe = $("#impGroupe").value.trim();
     const src = window.tpnoteApi ? { source: window.tpnoteSourceImport } : { chemin: $("#impChemin").value.trim() };
     if (window.tpnoteApi && !src.source) throw new Error("choisissez le dossier ou le .zip du dépôt");
-    const r = await api("/api/groupe/importer", { sujet, groupe, ...src });
+    await appliquerRenommages($("#impGroupes"), sujet);
+    const r = await api("/api/groupe/importer", { sujet, groupe, remplacer: $("#impMaj").checked, ...src });
     $("#dlgImport").close(); toast(`${r.etudiants} étudiants importés`);
     etat.sujet = sujet; etat.groupe = groupe; await chargerSujets(); await corriger(null);
   } catch (e) { erreur(e); }

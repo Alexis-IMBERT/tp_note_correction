@@ -137,8 +137,8 @@ class Atelier:
         d = self.racine / "sujets" / sujet_id
         if (d / "sujet.toml").exists():
             return sujet_id
-        if isinstance(exercices, int):
-            exercices = [{} for _ in range(exercices)]
+        if not isinstance(exercices, list):
+            exercices = [{} for _ in range(int(exercices))]
         if not 1 <= len(exercices) <= 9:
             raise ValueError("entre 1 et 9 exercices")
         q = lambda s: _json.dumps(s, ensure_ascii=False)          # chaîne TOML valide
@@ -151,7 +151,7 @@ class Atelier:
                        "fichiers = []",
                        f"motif_nom = {q(rf'(exo|ex|exercice|exercise)[ _-]?{k}(?!\d)')}",
                        f"motif_contenu = {q('|'.join(mots))}", ""]
-        d.mkdir(parents=True)
+        d.mkdir(parents=True, exist_ok=True)          # dossier laissé par une création interrompue
         (d / "sujet.toml").write_text("\n".join(lignes), encoding="utf-8")
         self.sujet(sujet_id)                                          # vérifie que le fichier se relit
         return sujet_id

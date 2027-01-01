@@ -209,14 +209,11 @@ def _toml(v) -> str:
 def ecrire_tests_ajustes(dossier: Path, donnees: dict) -> None:
     lignes = [ENTETE_AJUSTES]
     for exo in sorted(donnees):
+        vides = [t for t in TYPES if t in donnees[exo] and not donnees[exo][t]]
+        if vides:                             # listes vides : tableaux explicites, sous un seul en-tête [exo]
+            lignes += [f"[{exo}]"] + [f"{t} = []" for t in vides] + [""]
         for type_ in TYPES:
-            if type_ not in donnees[exo]:
-                continue
-            liste = donnees[exo][type_]
-            if not liste:                     # liste vide : tableau explicite (sinon la section disparaîtrait)
-                lignes.append(f"[{exo}]\n{type_} = []\n")
-                continue
-            for t in liste:
+            for t in donnees[exo].get(type_, []):
                 lignes.append(f"[[{exo}.{type_}]]")
                 lignes += [f"{k} = {_toml(v)}" for k, v in t.items()]
                 lignes.append("")

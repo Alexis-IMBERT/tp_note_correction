@@ -233,10 +233,19 @@ def test_tests_ajustables(groupe, tmp_path):
     assert {k: len(l) for k, l in _resultats(at, "demo").items()} == n_exo1
     assert at.etudiant(alice["id"])["exos"]["exo1"]["commentaire"] == "boucle claire"
 
+    # vider deux types du même exercice (un seul en-tête [exo1] dans tests.toml)
+    for ty in ("statique", "execution"):
+        for _ in at.sujet("demo").exercice("exo1").definitions(ty):
+            at.modifier_test("demo", "exo1", ty, 0, None)
+    x = at.sujet("demo").exercice("exo1")
+    assert x.statique == [] and x.execution == [] and len(x.unitaire) == 1
+    assert {k: [t["nom"] for t in l] for k, l in _resultats(at, "demo").items() if k[1].endswith("fact.pas")} == \
+        {k: ["fact(0..12)"] for k in _resultats(at, "demo") if k[1].endswith("fact.pas")}
+
     # la CLI relit les mêmes tests (tests.toml)
     from tpnote.sujet import charger_sujet
-    assert "n=3 faux" not in [t["nom"] for t in charger_sujet(at.sujet("demo").dossier).exercices[0].execution]
-    assert "execution" in at.sujet("demo").exercices[0].ajustes
+    assert charger_sujet(at.sujet("demo").dossier).exercices[0].execution == []
+    assert at.sujet("demo").exercices[0].ajustes == ["statique", "execution"]
 
 
 @pytest.mark.parametrize("type_,test,message", [

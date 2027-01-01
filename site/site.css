@@ -1,0 +1,9 @@
+#accueil { position: fixed; inset: 0; z-index: 50; background: var(--fond); display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 8vh 16px; }
+#accueil[hidden] { display: none; }
+.carte-accueil { max-width: 640px; width: 100%; background: var(--carte); border: 1px solid var(--bord); border-radius: 10px; padding: 24px 28px; }
+.carte-accueil h2 { margin-top: 0; }
+.alerte { background: var(--ko-fond); color: var(--texte); border-left: 4px solid var(--ko); padding: 10px 12px; border-radius: 6px; margin: 12px 0; }
+.recents { list-style: none; padding: 0; }
+.recents li { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+.version { margin-top: 24px; color: var(--doux); }
+button.lien { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0 4px; }

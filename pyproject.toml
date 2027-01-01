@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tpnote"
+version = "0.1.0"
+description = "Correction assistée de TP notés Pascal : compilation, tests, notes, commentaires (web, CLI, MCP)"
+requires-python = ">=3.10"
+dependencies = ["tomli; python_version < '3.11'"]
+
+[project.optional-dependencies]
+mcp = ["mcp"]
+dev = ["pytest"]
+
+[project.scripts]
+tpnote = "tpnote.cli:main"
+
+[tool.setuptools]
+packages = ["tpnote"]
+
+[tool.setuptools.package-data]
+tpnote = ["static/*", "modele/*"]

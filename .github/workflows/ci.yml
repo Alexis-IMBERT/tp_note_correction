@@ -1,0 +1,46 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: sudo apt-get update -q && sudo apt-get install -y -q fpc
+      - run: pip install -e '.[dev]'
+      - run: python -m pytest -q
+
+  fpc-wasm:
+    uses: ./.github/workflows/fpc-wasm.yml
+
+  site:
+    needs: fpc-wasm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: fpc-wasm
+          path: site/fpc
+      - run: python scripts/build_site.py --fpc site/fpc --sortie _site --canal dev --version "${GITHUB_SHA::7}"
+      # test de bout en bout dans Chrome : compilation wasm, timeout, crt, synchronisation avec la CLI
+      - run: node tests/site/e2e.mjs _site
+        env:
+          CHROME: /usr/bin/google-chrome

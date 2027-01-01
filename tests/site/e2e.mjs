@@ -1,0 +1,117 @@
+// Test de bout en bout du site statique dans Chrome (headless) :
+// import d'un dépôt, compilation/tests en WebAssembly, puis synchronisation avec la CLI Python
+// (même dossier : le dossier d'atelier est dans l'OPFS du navigateur, recopié sur disque pour la CLI).
+//   node tests/site/e2e.mjs <dossier du site construit>   (CHROME=/chemin/chrome si besoin)
+import puppeteer from "puppeteer-core";
+import { createServer } from "node:http";
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
+import { join, extname, dirname } from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const SITE = process.argv[2];
+const RACINE = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const SOL = join(RACINE, "exemple/sujets/demo/solutions");
+const FAC = readFileSync(join(SOL, "factorielle.pas"), "latin1"), VOY = readFileSync(join(SOL, "voyelles.pas"), "latin1");
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json" };
+const srv = createServer((req, res) => {
+  let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  if (p.endsWith("/")) p += "index.html";
+  const f = join(SITE, p);
+  if (!existsSync(f)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "Content-Type": TYPES[extname(f)] || "application/octet-stream" });
+  res.end(readFileSync(f));
+}).listen(0);
+const url = `http://127.0.0.1:${srv.address().port}/`;
+const echecs = [];
+const verifier = (cond, msg) => { console.log((cond ? "ok   " : "ÉCHEC ") + msg); if (!cond) echecs.push(msg); };
+
+const navigateur = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+try {
+  const page = await navigateur.newPage();
+  page.on("console", m => { if (m.type() === "error") console.log("[console]", m.text()); });
+  page.on("pageerror", e => console.log("[page]", e.message));
+  await page.goto(url);
+  verifier(await page.$("#acOuvrir") !== null, "accueil : bouton « Ouvrir un dossier » (navigateur compatible)");
+
+  const depot = {
+    "Alice MARTIN_1_assignsubmission_file/exo1.pas": FAC,
+    "Alice MARTIN_1_assignsubmission_file/exo2.pas": VOY,
+    "Bob DURAND_2_assignsubmission_file/ex1.pas": FAC.replace("r := 1;", "r := 1"),          // ne compile pas
+    "Bob DURAND_2_assignsubmission_file/exo2.pas": VOY.replace(", 'Y'", ""),                  // variante
+    "Chloé PETIT_3_assignsubmission_file/exo1.pas": FAC.replace("for i := 2 to n do", "uses_crt_marker").replace("program factorielle;", "program factorielle;\nuses crt;").replace("uses_crt_marker", "for i := 2 to n do"),
+    "Chloé PETIT_3_assignsubmission_file/exo2.pas": VOY.replace("nb := nb + 1;", "while true do nb := nb;"),   // boucle infinie
+  };
+  const t0 = Date.now();
+  const r = await page.evaluate(async depot => {
+    const racine = await navigator.storage.getDirectory();
+    for (const n of ["atelier", "depot"]) await racine.removeEntry(n, { recursive: true }).catch(() => {});
+    const atelier = await racine.getDirectoryHandle("atelier", { create: true });
+    const dep = await racine.getDirectoryHandle("depot", { create: true });
+    for (const [chemin, txt] of Object.entries(depot)) {
+      const [d, f] = chemin.split("/");
+      const dh = await dep.getDirectoryHandle(d, { create: true });
+      const w = await (await dh.getFileHandle(f, { create: true })).createWritable();
+      await w.write(new Uint8Array([...txt].map(c => c.charCodeAt(0)))); await w.close();
+    }
+    const pret = new Promise(ok => addEventListener("tpnote-pret", ok, { once: true }));
+    await tpnoteTest.ouvrir(atelier); await pret;
+    await tpnoteTest.envoyer({ type: "demo" });
+    const verif = await tpnoteApi("/api/sujet/verifier", { sujet: "demo" });
+    const imp = await tpnoteApi("/api/groupe/importer", { sujet: "demo", groupe: "C", source: dep });
+    const { tache } = await tpnoteApi("/api/groupe/corriger", { sujet: "demo", groupe: "C" });
+    let t; do { await new Promise(r => setTimeout(r, 200)); t = await tpnoteApi(`/api/tache?id=${tache}`); } while (!t.fini);
+    const tab = await tpnoteApi("/api/groupe?sujet=demo&groupe=C");
+    const chloe = tab.etudiants.find(l => l.nom === "PETIT");
+    const det = await tpnoteApi(`/api/etudiant?id=${chloe.id}`);
+    return { verif, imp, t, tab, det };
+  }, depot);
+  console.log(`(import + correction : ${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+  verifier(r.verif.ok, "sujet demo vérifié sur ses solutions : " + r.verif.exercices.map(e => e.tests).join(", "));
+  verifier(r.imp.etudiants === 3 && r.t.erreur === null && r.t.resultat.corriges === 3, "import et correction de 3 copies");
+  const L = n => r.tab.etudiants.find(l => l.nom === n);
+  verifier(L("MARTIN").exos.exo1.tests_ok === 7 && L("MARTIN").exos.exo2.tests_ok === 6, "Alice : tous les tests OK");
+  verifier(!L("DURAND").exos.exo1.compile && L("DURAND").exos.exo1.compilation === 0, "Bob : exo1 ne compile pas");
+  const tests2 = JSON.stringify(r.det);
+  verifier(L("DURAND").remarques_auto.includes("y non compté"), "Bob : variante signalée dans les remarques");
+  verifier(L("PETIT").exos.exo1.compile && L("PETIT").exos.exo1.tests_ok === 7, "Chloé : « uses crt » compile et passe les tests");
+
+  verifier(L("PETIT").exos.exo2.tests_echoues.includes("« Bonjour le monde »") && tests2.includes("timeout ; sortie : 'Phrase : '"),
+           "Chloé : boucle infinie arrêtée au bout du timeout, sortie partielle conservée");
+
+  // ---- synchronisation : la CLI lit le dossier écrit par le site, puis le site relit ce qu'écrit la CLI
+  const fichiers = await page.evaluate(async () => {
+    const out = {};
+    async function lire(h, p) { for await (const [n, e] of h.entries()) {
+      if (e.kind === "directory") await lire(e, p + n + "/");
+      else out[p + n] = btoa(String.fromCharCode(...new Uint8Array(await (await e.getFile()).arrayBuffer()))); } }
+    await lire(await (await navigator.storage.getDirectory()).getDirectoryHandle("atelier"), "");
+    return out;
+  });
+  const disque = "/tmp/tpnote_e2e_atelier";
+  rmSync(disque, { recursive: true, force: true });
+  for (const [p, b] of Object.entries(fichiers)) { mkdirSync(dirname(join(disque, p)), { recursive: true }); writeFileSync(join(disque, p), Buffer.from(b, "base64")); }
+  const py = (code) => execFileSync("python3", ["-c", `import sys, json; sys.path.insert(0, ${JSON.stringify(RACINE)})\nfrom tpnote.service import Atelier\nat = Atelier(${JSON.stringify(disque)})\n` + code], { encoding: "utf8" });
+  const vuCli = JSON.parse(py(`print(json.dumps(at.tableau_groupe("demo", "C"), default=str))`));
+  verifier(JSON.stringify(vuCli.etudiants.map(l => [l.nom, l.exos.exo1.tests_ok, l.exos.exo2.tests_ok])) ===
+           JSON.stringify(r.tab.etudiants.map(l => [l.nom, l.exos.exo1.tests_ok, l.exos.exo2.tests_ok])), "la CLI lit les résultats écrits par le site");
+  py(`i = [l for l in at.tableau_groupe("demo", "C")["etudiants"] if l["nom"] == "MARTIN"][0]["id"]\nat.evaluer(i, "exo1", qualite=7, commentaire="vu par la CLI", auteur="llm")`);
+  const db = readFileSync(join(disque, "tpnote.db")).toString("base64");
+  const apres = await page.evaluate(async b64 => {
+    await new Promise(r => setTimeout(r, 1100));          // horodatage différent
+    const at = await (await navigator.storage.getDirectory()).getDirectoryHandle("atelier");
+    const w = await (await at.getFileHandle("tpnote.db")).createWritable();
+    await w.write(Uint8Array.from(atob(b64), c => c.charCodeAt(0))); await w.close();
+    const v = await tpnoteTest.envoyer({ type: "verifier" });
+    const tab = await tpnoteApi("/api/groupe?sujet=demo&groupe=C");
+    const al = tab.etudiants.find(l => l.nom === "MARTIN");
+    await tpnoteApi("/api/etudiant", { id: al.id, penalite: 0.5 });
+    return { externe: v.externe, exo1: al.exos.exo1 };
+  }, db);
+  verifier(apres.externe && apres.exo1.qualite === 7 && apres.exo1.commentaire === "vu par la CLI" && apres.exo1.auteur === "llm",
+           "le site recharge une modification faite par la CLI");
+} finally {
+  await navigateur.close(); srv.close();
+}
+if (echecs.length) { console.log(`\n${echecs.length} échec(s)`); process.exit(1); }
+console.log("\ntout est OK");

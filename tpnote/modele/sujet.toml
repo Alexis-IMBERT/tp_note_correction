@@ -1,0 +1,61 @@
+# Sujet de TP noté : définition lue par tpnote.
+# Les tests déclaratifs ci-dessous couvrent la plupart des cas ; pour le reste,
+# écrire des fonctions tests_<id_exercice>(ctx) dans tests.py.
+# Vérifier le sujet avec :  tpnote sujet verifier @ID@   (tous les tests doivent passer
+# sur les solutions de référence, sinon un test est faux ou trop strict).
+
+id = "@ID@"
+titre = "@TITRE@"
+description = """
+Résumé du sujet (affiché dans l'interface et transmis au LLM).
+"""
+timeout = 2            # secondes par exécution (boucles infinies)
+
+[bareme]               # barème par défaut de chaque exercice (modifiable par exercice)
+compilation = 2
+qualite = 8
+penalite_retard = 0.5  # valeur proposée dans l'interface
+
+# --- EXERCICE ---
+[[exercices]]
+id = "exo@N@"
+titre = "Exercice @N@"
+fichiers = ["exo@N@.pas"]                 # noms attendus (casse ignorée)
+motif_nom = '(exo|ex|exercice|exercise)[ _-]?@N@(?!\d)'   # identification par le nom
+motif_contenu = ''                        # sinon par le contenu (regex, ex. 'nbcadeaux|pyramide')
+solution = "solutions/exo@N@.pas"         # ou une liste : ["solutions/a.pas", "solutions/a_en.pas"]
+noms_imposes = []                         # identifiants imposés (non signalés comme « douteux »)
+# bareme = { compilation = 2, qualite = 8 }
+consignes_qualite = """
+Grille qualité (/8) utilisée par le correcteur et le LLM, par ex. :
+- fonction demandée correcte (3) ; saisie contrôlée (2) ; affichage (1) ; lisibilité (2).
+"""
+
+# Vérification statique : `motif` (regex, casse ignorée) cherché dans le source sans commentaires.
+# portee = "tout" (défaut) | "principal" | "fonction:NOM" ; attendu = false pour exiger l'absence.
+# [[exercices.statique]]
+# nom = "fonction maFonction présente"
+# motif = '\bfunction\s+maFonction\b'
+#
+# [[exercices.statique]]
+# nom = "maFonction utilise une boucle"
+# portee = "fonction:maFonction"
+# motif = '\b(for|while|repeat)\b'
+
+# Test boîte noire : `entree` (lignes envoyées sur stdin) ; `attendus` doivent apparaître
+# dans l'ordre dans la sortie. Entier/réel : nombre isolé ; chaîne : sous-chaîne (casse et
+# accents ignorés) ; "re:..." : regex. `absents` : valeurs qui ne doivent pas apparaître.
+# [[exercices.execution]]
+# nom = "exemple de l'énoncé"
+# entree = ["7"]
+# attendus = [140, 2]
+
+# Test unitaire : le programme principal est remplacé par writeln(expression) pour chaque
+# valeur ({v} remplacé) ; résultat comparé à `attendus` (liste) ou à `attendu_py`
+# (expression Python en fonction de v). `valeurs = [...]` ou `plage = [a, b]` (b inclus).
+# [[exercices.unitaire]]
+# nom = "maFonction(1..30)"
+# fonction = "maFonction"
+# expression = "maFonction({v})"
+# plage = [1, 30]
+# attendu_py = "v * v"

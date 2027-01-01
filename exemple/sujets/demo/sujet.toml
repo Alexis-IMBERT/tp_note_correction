@@ -1,0 +1,103 @@
+# Sujet de démonstration (fictif) : sert d'exemple et aux tests automatiques.
+id = "demo"
+titre = "Sujet de démonstration"
+description = """
+Exo 1 « factorielle » : fonction fact(n) par une boucle, saisie contrôlée de n dans [0, 12]
+(bornes incluses : 0 donne 1, 12 donne 479001600), affichage « n! = … ».
+Exo 2 « voyelles » : fonctions estVoyelle(c) et nbVoyelles(s), lecture d'une phrase, affichage du nombre
+de voyelles (a e i o u y, majuscules comprises). Variante tolérée : y non compté.
+"""
+timeout = 2
+
+[bareme]
+compilation = 2
+qualite = 8
+penalite_retard = 0.5
+
+# ======================================================================
+[[exercices]]
+id = "exo1"
+titre = "Factorielle"
+fichiers = ["exo1.pas"]
+motif_nom = '(exo|ex|exercice|exercise)[ _-]?1(?!\d)'
+motif_contenu = '\bfact\b'
+solution = "solutions/factorielle.pas"
+noms_imposes = ["fact"]
+consignes_qualite = """
+Barème qualité (/8) : fonction fact correcte avec une boucle (3) ; saisie contrôlée avec boucle (2) ;
+affichage (1) ; lisibilité, indentation, constantes (2).
+"""
+
+[[exercices.statique]]
+nom = "fonction fact présente"
+motif = '\bfunction\s+fact\b'
+
+[[exercices.statique]]
+nom = "fact utilise une boucle"
+portee = "fonction:fact"
+motif = '\b(for|while|repeat)\b'
+
+[[exercices.execution]]
+nom = "n=5"
+entree = ["5"]
+attendus = [120]
+
+[[exercices.execution]]
+nom = "n=0 (borne basse incluse)"
+entree = ["0"]
+attendus = [1]
+
+[[exercices.execution]]
+nom = "n=12 (borne haute incluse)"
+entree = ["12"]
+attendus = [479001600]
+
+[[exercices.execution]]
+nom = "saisies invalides -1, 13 puis 3"
+entree = ["-1", "13", "3"]
+attendus = [6]
+
+[[exercices.unitaire]]
+nom = "fact(0..12)"
+fonction = "fact"
+expression = "fact({v})"
+plage = [0, 12]
+attendus = [1, 1, 2, 6, 24, 120, 720, 5040, 40320, 362880, 3628800, 39916800, 479001600]
+
+# ======================================================================
+[[exercices]]
+id = "exo2"
+titre = "Voyelles"
+fichiers = ["exo2.pas"]
+motif_nom = '(exo|ex|exercice|exercise)[ _-]?2(?!\d)'
+motif_contenu = 'voyelle|vowel'
+solution = "solutions/voyelles.pas"
+noms_imposes = ["estVoyelle", "nbVoyelles"]
+consignes_qualite = """
+Barème qualité (/8) : estVoyelle (2) ; nbVoyelles avec une boucle (3) ; programme principal (1) ;
+lisibilité (2).
+"""
+
+[[exercices.statique]]
+nom = "fonction nbVoyelles présente"
+motif = '\bfunction\s+nbVoyelles\b'
+
+[[exercices.execution]]
+nom = "« Bonjour le monde »"
+entree = ["Bonjour le monde"]
+attendus = [6]
+
+[[exercices.execution]]
+nom = "phrase vide"
+entree = [""]
+attendus = [0]
+
+[[exercices.execution]]
+nom = "« AEIOU » (majuscules)"
+entree = ["AEIOU"]
+attendus = [5]
+
+[[exercices.execution]]
+nom = "« Informatique »"
+entree = ["Informatique"]
+attendus = [6]

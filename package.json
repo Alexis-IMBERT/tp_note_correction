@@ -1,0 +1,12 @@
+{
+  "name": "tpnote-site",
+  "private": true,
+  "description": "Dépendances JavaScript du site statique tpnote (copiées par scripts/build_site.py)",
+  "dependencies": {
+    "@bjorn3/browser_wasi_shim": "0.4.2",
+    "pyodide": "314.0.8"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.3.0"
+  }
+}

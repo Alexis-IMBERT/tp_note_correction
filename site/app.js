@@ -1,0 +1,170 @@
+// Site statique tpnote : accueil (dossier, projets récents), compatibilité, pont vers le worker Python.
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const INFO = window.TPNOTE_INFO || { version: "dev", canal: "dev" };
+
+// ------------------------------------------------------------------ compatibilité
+function compatibilite() {
+  const manques = [];
+  if (!("showDirectoryPicker" in window)) manques.push("l'accès aux dossiers de l'ordinateur (File System Access API)");
+  if (typeof WebAssembly === "undefined" || !("Suspending" in WebAssembly)) manques.push("WebAssembly JSPI (attente des programmes Pascal)");
+  if (!("DecompressionStream" in window)) manques.push("DecompressionStream");
+  const ua = navigator.userAgentData;
+  const chromium = ua ? ua.brands.some(b => /Chromium|Google Chrome|Microsoft Edge/.test(b.brand)) : /Chrome\//.test(navigator.userAgent) && !/Firefox/.test(navigator.userAgent);
+  return { ok: manques.length === 0, manques, chromium };
+}
+
+// ------------------------------------------------------------------ projets récents (IndexedDB)
+const BD = "tpnote", MAGASIN = "recents";
+function bd() {
+  return new Promise((ok, ko) => {
+    const r = indexedDB.open(BD, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(MAGASIN, { keyPath: "nom" });
+    r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
+  });
+}
+async function magasin(mode, f) {
+  const d = await bd();
+  return new Promise((ok, ko) => {
+    const t = d.transaction(MAGASIN, mode), r = f(t.objectStore(MAGASIN));
+    t.oncomplete = () => ok(r && r.result); t.onerror = () => ko(t.error);
+  });
+}
+const recents = async () => ((await magasin("readonly", s => s.getAll())) || []).sort((a, b) => b.ouvert - a.ouvert);
+async function memoriser(handle) {
+  // même nom mais autre dossier : isSameEntry distingue
+  for (const r of await recents()) if (r.nom === handle.name && !(await r.handle.isSameEntry(handle))) await oublier(r.nom);
+  await magasin("readwrite", s => s.put({ nom: handle.name, handle, ouvert: Date.now() }));
+}
+const oublier = nom => magasin("readwrite", s => s.delete(nom));
+
+// ------------------------------------------------------------------ worker Python
+let worker = null, suivant = 0;
+const attentes = new Map(), progressions = new Map();
+function envoyer(msg, transfert = []) {
+  if (!worker) {
+    worker = new Worker(new URL("./py-worker.js", import.meta.url), { type: "module" });
+    worker.onmessage = ({ data }) => {
+      if (data.type === "progression") { const f = progressions.get(data.id); if (f) f(data); return; }
+      const a = attentes.get(data.id); if (!a) return;
+      attentes.delete(data.id);
+      data.erreur !== undefined ? a.ko(new Error(data.erreur)) : a.ok(data.resultat);
+    };
+    worker.onerror = e => { for (const a of attentes.values()) a.ko(new Error(e.message || "erreur du worker")); attentes.clear(); };
+  }
+  const id = ++suivant;
+  return new Promise((ok, ko) => { attentes.set(id, { ok, ko }); worker.postMessage({ ...msg, id }, transfert); });
+}
+
+// API de l'interface (mêmes routes que `tpnote web`). Les corrections tournent dans le worker ;
+// /api/tache est servi ici à partir des messages de progression.
+const taches = new Map();
+window.tpnoteApi = async (url, corps) => {
+  const u = new URL(url, location.href), chemin = u.pathname.replace(/^.*(\/api\/)/, "$1");
+  const q = Object.fromEntries(u.searchParams);
+  if (chemin === "/api/tache") return taches.get(q.id);
+  if (chemin === "/api/groupe/corriger") {
+    const tid = "t" + Date.now();
+    const etat = { id: tid, fait: 0, total: 0, courant: "", fini: false, erreur: null, resultat: null };
+    taches.set(tid, etat);
+    const id = suivant + 1;
+    progressions.set(id, d => Object.assign(etat, { fait: d.fait, total: d.total, courant: d.courant }));
+    envoyer({ type: "requete", methode: "POST", chemin, q, corps })
+      .then(r => { etat.resultat = r; }, e => { etat.erreur = e.message; })
+      .finally(() => { etat.fini = true; progressions.delete(id); });
+    return { tache: tid };
+  }
+  return envoyer({ type: "requete", methode: corps === undefined ? "GET" : "POST", chemin, q, corps });
+};
+
+// ------------------------------------------------------------------ accueil
+const accueil = document.createElement("div");
+accueil.id = "accueil";
+document.body.append(accueil);
+
+async function dessinerAccueil(message = "") {
+  const c = compatibilite();
+  const rs = c.ok ? await recents() : [];
+  accueil.innerHTML = `<div class="carte-accueil">
+    <h2>tpnote — correction des TP notés Pascal</h2>
+    <p class="petit">Tout se passe dans votre navigateur : les copies et les notes restent dans le dossier choisi sur votre ordinateur,
+      rien n'est envoyé sur Internet. Compilation par Free Pascal (WebAssembly) — <a href="differences.html" target="_blank">différences avec fpc</a>.</p>
+    ${c.ok ? "" : `<div class="alerte"><b>Navigateur non compatible${c.chromium ? " (version trop ancienne)" : ""}.</b>
+      Utilisez <b>Google Chrome</b> ou <b>Microsoft Edge</b> récent (version 137 ou plus) sur ordinateur.
+      Firefox et Safari ne permettent pas à une page de modifier un dossier de l'ordinateur.<br>
+      <span class="petit">Manque : ${c.manques.map(esc).join(", ")}.</span></div>`}
+    ${message ? `<div class="alerte">${esc(message)}</div>` : ""}
+    ${c.ok ? `<p><button class="primaire" id="acOuvrir">Ouvrir un dossier d'atelier…</button></p>
+      <p class="petit">Dossier contenant <code>sujets/</code>, <code>depots/</code> et <code>tpnote.db</code> (le même que pour la commande <code>tpnote</code>),
+      ou un dossier vide pour commencer.</p>
+      ${rs.length ? `<h3>Récents</h3><ul class="recents">${rs.map(r => `<li><button data-recent="${esc(r.nom)}">${esc(r.nom)}</button>
+        <span class="petit">${new Date(r.ouvert).toLocaleString("fr-FR")}</span> <button class="lien" data-oublier="${esc(r.nom)}" title="Retirer de la liste">✕</button></li>`).join("")}</ul>` : ""}` : ""}
+    <p class="petit version">Version ${esc(INFO.version)}${INFO.canal === "preprod" ? ` — <b>préproduction</b> (branche main, pour les tests) · <a href="../">version stable</a>` : INFO.canal === "stable" ? ` · <a href="preprod/">préproduction</a>` : ""}</p>
+  </div>`;
+  accueil.hidden = false;
+  if (!c.ok) return;
+  $("#acOuvrir").onclick = async () => {
+    let h;
+    try { h = await window.showDirectoryPicker({ id: "tpnote-atelier", mode: "readwrite" }); } catch { return; }
+    ouvrir(h);
+  };
+  accueil.querySelectorAll("[data-recent]").forEach(b => b.onclick = async () => {
+    const r = (await recents()).find(x => x.nom === b.dataset.recent);
+    if ((await r.handle.requestPermission({ mode: "readwrite" })) !== "granted") return dessinerAccueil("Accès refusé au dossier « " + r.nom + " ».");
+    ouvrir(r.handle);
+  });
+  accueil.querySelectorAll("[data-oublier]").forEach(b => b.onclick = async () => { await oublier(b.dataset.oublier); dessinerAccueil(); });
+}
+
+let surveillance = null;
+async function ouvrir(handle) {
+  accueil.innerHTML = `<div class="carte-accueil"><h2>Ouverture de « ${esc(handle.name)} »…</h2>
+    <p class="petit">Premier chargement : Python et Free Pascal (~20 Mo, gardés ensuite en cache par le navigateur).</p></div>`;
+  try {
+    const info = await envoyer({ type: "ouvrir", handle });
+    await memoriser(handle);
+    accueil.hidden = true;
+    $("#nomDossier").textContent = handle.name;
+    if (!info.sujets.length) proposerDemo();
+    window.dispatchEvent(new Event("tpnote-pret"));
+    // modifications faites ailleurs (CLI, autre onglet) : rechargement automatique
+    clearInterval(surveillance);
+    surveillance = setInterval(async () => {
+      if (document.hidden || document.querySelector("dialog[open]") || $("#btCorriger").disabled) return;
+      try { if ((await envoyer({ type: "verifier" })).externe) { window.dispatchEvent(new Event("tpnote-pret")); toast("Dossier modifié ailleurs (CLI ?) : rechargé"); } } catch {}
+    }, 4000);
+  } catch (e) {
+    dessinerAccueil("Impossible d'ouvrir le dossier : " + e.message);
+  }
+}
+
+function proposerDemo() {
+  const l = $("#liste");
+  const b = document.createElement("div");
+  b.className = "vide";
+  b.innerHTML = `Ce dossier ne contient aucun sujet. <button id="btDemo">Ajouter le sujet de démonstration</button>`;
+  setTimeout(() => { l.prepend(b); $("#btDemo").onclick = async () => {
+    try { await envoyer({ type: "demo" }); window.dispatchEvent(new Event("tpnote-pret")); } catch (e) { toast("Erreur : " + e.message); }
+  }; }, 300);
+}
+
+function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), 2600); }
+
+// ------------------------------------------------------------------ en-tête et import
+const h1 = document.querySelector("header h1");
+h1.insertAdjacentHTML("afterend", `<button class="lien" id="btDossier" title="Changer de dossier">📁 <span id="nomDossier"></span></button>
+  ${INFO.canal === "preprod" ? `<span class="badge b-att" title="Version de test (branche main)">préprod</span>` : ""}
+  <a class="petit" href="differences.html" target="_blank" title="Free Pascal WebAssembly : différences avec fpc natif">≠ fpc</a>`);
+$("#btDossier").onclick = () => { clearInterval(surveillance); dessinerAccueil(); };
+
+$("#impChemin").hidden = true; $("#impChemin").required = false; $("#impNav").hidden = false;
+const choisi = (src, txt) => { window.tpnoteSourceImport = src; $("#impChoix").textContent = txt; };
+$("#btImporter").addEventListener("click", () => choisi(null, "aucun choix"));
+$("#impDossier").onclick = async () => { try { const h = await showDirectoryPicker({ id: "tpnote-depot" }); choisi(h, "📁 " + h.name); } catch {} };
+$("#impZip").onclick = async () => {
+  try { const [h] = await showOpenFilePicker({ id: "tpnote-depot", types: [{ description: "Archive zip", accept: { "application/zip": [".zip"] } }] });
+    const f = await h.getFile(); choisi(f, "🗜 " + f.name); } catch {}
+};
+
+dessinerAccueil();
+window.tpnoteTest = { ouvrir, envoyer };   // tests automatiques (tests/site)

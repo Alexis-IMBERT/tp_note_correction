@@ -1,0 +1,91 @@
+# Publie le site sur GitHub Pages :
+#   /          version stable = dernier tag de version (créé par release-please)
+#   /preprod/  branche main, pour tester avant une version
+name: Pages
+on:
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: tag
+        # dernier tag vX.Y.Z ; sans tag (avant la première version), la racine sert main
+        run: echo "tag=$(git tag --list 'v*' --sort=-v:refname | head -1)" >> "$GITHUB_OUTPUT"
+
+  fpc-stable:
+    needs: versions
+    uses: ./.github/workflows/fpc-wasm.yml
+    with:
+      ref: ${{ needs.versions.outputs.tag || github.sha }}
+      artefact: fpc-wasm-stable
+
+  fpc-preprod:
+    uses: ./.github/workflows/fpc-wasm.yml
+    with:
+      ref: ${{ github.sha }}
+      artefact: fpc-wasm-preprod
+
+  construire:
+    needs: [versions, fpc-stable, fpc-preprod]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Version stable
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.versions.outputs.tag || github.sha }}
+          path: stable
+      - name: Préprod (main)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: preprod
+      - uses: actions/download-artifact@v8
+        with:
+          name: fpc-wasm-stable
+          path: fpc-stable
+      - uses: actions/download-artifact@v8
+        with:
+          name: fpc-wasm-preprod
+          path: fpc-preprod
+      - run: |
+          TAG="${{ needs.versions.outputs.tag }}"
+          (cd stable && npm ci && python scripts/build_site.py --fpc ../fpc-stable --sortie ../_site --canal stable --version "${TAG:-main ${GITHUB_SHA::7} (aucune version publiée)}")
+          (cd preprod && npm ci && python scripts/build_site.py --fpc ../fpc-preprod --sortie ../_site/preprod --canal preprod --version "main ${GITHUB_SHA::7}")
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deployer:
+    needs: construire
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      - id: deploiement
+        uses: actions/deploy-pages@v5

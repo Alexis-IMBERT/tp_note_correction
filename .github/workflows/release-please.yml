@@ -1,0 +1,32 @@
+# release-please : tient à jour une PR de version (CHANGELOG, numéro) à partir des commits
+# conventionnels (feat:, fix:…). Fusionner cette PR crée le tag vX.Y.Z et publie la version stable.
+name: release-please
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      cree: ${{ steps.rp.outputs.release_created }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@v5
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # un tag créé avec GITHUB_TOKEN ne déclenche pas d'autre workflow : on appelle Pages directement
+  pages:
+    needs: release-please
+    if: needs.release-please.outputs.cree == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

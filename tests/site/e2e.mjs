@@ -117,6 +117,41 @@ try {
   verifier(apres.externe && apres.exo1.qualite === 7 && apres.exo1.commentaire === "vu par la CLI" && apres.exo1.auteur === "llm",
            "le site recharge une modification faite par la CLI");
   verifier(apres.externeDepots, "le site détecte une copie modifiée dans depots/");
+
+  // ---- dépôt Moodle ouvert directement (années passées : pas de sujet, noms libres, .o et exécutables)
+  const brut = await page.evaluate(async (fac, voy) => {
+    const racine = await navigator.storage.getDirectory();
+    await racine.removeEntry("depotB", { recursive: true }).catch(() => {});
+    const dep = await racine.getDirectoryHandle("depotB", { create: true });
+    const ecrire = async (d, f, contenu) => { const dh = await dep.getDirectoryHandle(d, { create: true });
+      const w = await (await dh.getFileHandle(f, { create: true })).createWritable(); await w.write(contenu); await w.close(); };
+    await ecrire("Alice MARTIN_1000001_assignsubmission_file", "amartin_ex1.pas", fac);
+    await ecrire("Alice MARTIN_1000001_assignsubmission_file", "amartin_ex1.o", new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0, 0]));
+    await ecrire("Alice MARTIN_1000001_assignsubmission_file", "amartin_ex1", new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0]));
+    await ecrire("Alice MARTIN_1000001_assignsubmission_file", "Exercice 2 amartin.pas", voy);
+    await ecrire("Bob DURAND_1000002_assignsubmission_file", "exam.pas", fac.replaceAll("fact", "calc"));
+    await ecrire("Bob DURAND_1000002_assignsubmission_file", "exo2bdurand.pas", voy);
+    const natureDepot = await tpnoteTest.nature(dep);
+    const natureAtelier = await tpnoteTest.nature(await racine.getDirectoryHandle("atelier"));
+    await tpnoteTest.choisir(dep);
+    const ecran = !!document.querySelector("#dOk") && document.querySelector("#dGroupe").value;
+    const avant = []; for await (const [n] of dep.entries()) avant.push(n);
+    // suite du parcours « Choisir le dossier de travail et importer » (sans la fenêtre de choix)
+    const { sujet } = await tpnoteApi("/api/sujet/rapide", { titre: "TP noté 2025", exercices: [{}, { mots_cles: "nbVoyelles" }] });
+    const imp = await tpnoteApi("/api/groupe/importer", { sujet, groupe: "B", source: dep });
+    const { tache } = await tpnoteApi("/api/groupe/corriger", { sujet, groupe: "B" });
+    let t; do { await new Promise(r => setTimeout(r, 200)); t = await tpnoteApi(`/api/tache?id=${tache}`); } while (!t.fini);
+    const tab = await tpnoteApi(`/api/groupe?sujet=${sujet}&groupe=B`);
+    const apres = []; for await (const [n] of dep.entries()) apres.push(n);
+    return { natureDepot, natureAtelier, ecran, sujet, imp, tab, inchange: avant.sort().join() === apres.sort().join() };
+  }, FAC, VOY);
+  verifier(brut.natureDepot.type === "depot" && brut.natureDepot.copies === 2 && brut.natureAtelier.type === "atelier",
+           "dépôt Moodle et atelier reconnus à l'ouverture");
+  verifier(brut.ecran === "A", "écran « Dépôt Moodle » affiché (formulaire sujet + groupe)");
+  verifier(brut.imp.etudiants === 2 && brut.tab.etudiants.every(l => l.exos.exo1.compile && l.exos.exo2.compile && l.exos.exo1.tests_total === 0),
+           "sujet sans tests : les 2 copies sont importées et compilées (exercices reconnus par nom, mot-clé ou élimination)");
+  verifier(brut.tab.etudiants.find(l => l.nom === "DURAND").remarques_auto.includes("élimination"), "fichier sans numéro rattaché par élimination");
+  verifier(brut.inchange, "rien n'est écrit dans le dépôt");
 } finally {
   await navigateur.close(); srv.close();
 }

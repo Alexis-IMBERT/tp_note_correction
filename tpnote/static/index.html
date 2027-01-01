@@ -130,12 +130,14 @@ kbd { font: 11px var(--mono); border: 1px solid var(--bord); border-radius: 3px;
     <div id="listeSujets"></div>
     <h4>Nouveau sujet</h4>
     <div class="ligne">
-      <input type="text" id="nsId" placeholder="identifiant (ex. paques-2027)">
+      <input type="text" id="nsId" placeholder="identifiant (facultatif, ex. paques-2027)">
       <input type="text" id="nsTitre" placeholder="titre">
       <input type="number" id="nsExos" value="2" min="1" max="9" style="width:60px">
       <button id="nsOk" type="button">Créer</button>
     </div>
-    <p class="petit">Crée <code>sujets/&lt;id&gt;/sujet.toml</code>, <code>tests.py</code> et <code>solutions/</code> à compléter, puis « Vérifier » lance les tests sur les solutions.</p>
+    <p class="petit">Crée un sujet <b>sans tests</b> (<code>sujets/&lt;id&gt;/sujet.toml</code>) : les copies sont compilées et vous saisissez commentaires et notes.
+      Les fichiers sont rattachés aux exercices par leur nom (« exo1 », « ex2 »…) ou par élimination. Pour ajouter des tests ensuite, voir le
+      modèle commenté de <code>tpnote sujet nouveau</code> (CLI) et « Vérifier » sur les solutions.</p>
     <pre id="verifSortie" class="journal" style="display:none;color:inherit"></pre>
     <div class="ligne"><span class="espace"></span><button value="fermer">Fermer</button></div>
   </form>
@@ -383,7 +385,10 @@ $("#btExporter").onclick = async () => {
     a.download = f.nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   } catch (e) { erreur(e); }
 };
-$("#btImporter").onclick = () => { $("#impSujet").value = etat.sujet; $("#dlgImport").showModal(); };
+$("#btImporter").onclick = () => {
+  if (!etat.sujets.length) { toast("Créez d'abord un sujet (bouton « Sujets… »), même sans tests"); dessinerSujets(); $("#dlgSujets").showModal(); return; }
+  $("#impSujet").value = etat.sujet; $("#dlgImport").showModal();
+};
 $("#impOk").onclick = async ev => {
   ev.preventDefault();
   try {
@@ -409,8 +414,8 @@ function dessinerSujets() {
   });
 }
 $("#nsOk").onclick = async () => {
-  try { const r = await api("/api/sujet/nouveau", { id: $("#nsId").value.trim(), titre: $("#nsTitre").value, exercices: +$("#nsExos").value });
-    toast("Sujet créé : " + r.dossier); await chargerSujets(); dessinerSujets(); } catch (e) { erreur(e); }
+  try { const r = await api("/api/sujet/rapide", { id: $("#nsId").value.trim() || null, titre: $("#nsTitre").value, exercices: +$("#nsExos").value });
+    toast("Sujet prêt : " + r.sujet); await chargerSujets(); dessinerSujets(); } catch (e) { erreur(e); }
 };
 document.addEventListener("keydown", e => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) || document.querySelector("dialog[open]")) return;

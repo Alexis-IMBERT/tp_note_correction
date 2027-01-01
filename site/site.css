@@ -7,3 +7,6 @@
 .recents li { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .version { margin-top: 24px; color: var(--doux); }
 button.lien { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0 4px; }
+.grille label { display: block; margin: 8px 0; }
+.grille .exo { margin: 6px 0; gap: 6px; }
+.carte-accueil ul { padding-left: 18px; }

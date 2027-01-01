@@ -290,3 +290,29 @@ def test_second_depot_et_renommage(groupe, tmp_path):
     at.corriger_groupe("demo", "Groupe_A")
     r = at.modifier_test("demo", "exo2", "statique", test={"nom": "readln", "motif": r"\breadln\b"})
     assert r["copies"] == 8 and r["fichiers"] == 6
+
+
+def test_tests_ajustables_robustesse(groupe, monkeypatch):
+    at = groupe
+    # id d'exercice non « nu » en TOML : clé entre guillemets
+    toml = at.sujet("demo").dossier / "sujet.toml"
+    toml.write_text(toml.read_text().replace('id = "exo2"', 'id = "exo 2"'))
+    at.modifier_test("demo", "exo 2", "statique", test={"nom": "readln", "motif": r"\breadln\b"})
+    assert [t["nom"] for t in at.sujet("demo").exercice("exo 2").statique][-1] == "readln"
+    # relance interrompue : tests.toml et résultats reviennent à l'état d'avant
+    avant_toml = (at.sujet("demo").dossier / "tests.toml").read_bytes()
+    avant = _resultats(at, "demo")
+    import tpnote.service as service
+    vrai, n = service.evaluer_tests, [0]
+
+    def panne(*a, **k):
+        n[0] += 1
+        if n[0] == 2:
+            raise OSError("disque plein")
+        return vrai(*a, **k)
+    monkeypatch.setattr(service, "evaluer_tests", panne)
+    with pytest.raises(OSError):
+        at.modifier_test("demo", "exo1", "statique", test={"nom": "readln1", "motif": r"\breadln\b"})
+    monkeypatch.setattr(service, "evaluer_tests", vrai)
+    assert (at.sujet("demo").dossier / "tests.toml").read_bytes() == avant_toml
+    assert _resultats(at, "demo") == avant

@@ -376,13 +376,27 @@ class Atelier:
         else:
             liste.pop(index)
         ajuste = lire_tests_ajustes(s.dossier)
+        fichier = s.dossier / "tests.toml"
+        avant = fichier.read_bytes() if fichier.exists() else None
         ajuste.setdefault(exo_id, {})[type_] = liste
         ecrire_tests_ajustes(s.dossier, ajuste)
-        s = self.sujet(sujet_id)
         retires = {(type_, ancien["nom"])} if ancien else set()
         change = (type_, test["nom"]) if test else None
-        return dict(sujet=sujet_id, exo=exo_id, type=type_, test=test,
-                    **self.relancer_tests(s, exo_id, change, retires, progression))
+        try:
+            r = self.relancer_tests(self.sujet(sujet_id), exo_id, change, retires, progression)
+        except Exception:
+            # relance interrompue : on revient aux tests d'avant, et aux résultats d'avant autant que possible
+            if avant is None:
+                fichier.unlink(missing_ok=True)
+            else:
+                fichier.write_bytes(avant)
+            try:
+                self.relancer_tests(self.sujet(sujet_id), exo_id, (type_, ancien["nom"]) if ancien else None,
+                                    {change} if change else set())
+            except Exception:
+                pass                          # « Compiler et tester » remettra tout d'aplomb
+            raise
+        return dict(sujet=sujet_id, exo=exo_id, type=type_, test=test, **r)
 
     def relancer_tests(self, s: Sujet, exo_id: str, change: tuple[str, str] | None,
                        retires: set[tuple[str, str]], progression=None) -> dict:

@@ -211,10 +211,10 @@ def ecrire_tests_ajustes(dossier: Path, donnees: dict) -> None:
     for exo in sorted(donnees):
         vides = [t for t in TYPES if t in donnees[exo] and not donnees[exo][t]]
         if vides:                             # listes vides : tableaux explicites, sous un seul en-tête [exo]
-            lignes += [f"[{exo}]"] + [f"{t} = []" for t in vides] + [""]
+            lignes += [f"[{_toml(exo)}]"] + [f"{t} = []" for t in vides] + [""]
         for type_ in TYPES:
             for t in donnees[exo].get(type_, []):
-                lignes.append(f"[[{exo}.{type_}]]")
+                lignes.append(f"[[{_toml(exo)}.{type_}]]")      # clé entre guillemets : id quelconque
                 lignes += [f"{k} = {_toml(v)}" for k, v in t.items()]
                 lignes.append("")
     texte = "\n".join(lignes) + "\n"

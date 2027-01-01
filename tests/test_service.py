@@ -133,3 +133,44 @@ def test_import_zip_sans_sortie_du_dossier(atelier, tmp_path):
     r = atelier.importer_groupe("demo", "Z", z)
     assert r["etudiants"] == 1
     assert not any(p.name == "evasion.txt" for p in tmp_path.rglob("*"))
+
+
+def depot_sans_sujet(base):
+    """Dépôt Moodle fictif comme ceux des années passées : noms de fichiers libres (login, intitulé),
+    fichiers .o et exécutables à côté des sources, accents en UTF-8."""
+    depot = base / "STPI - I1-Dépôt groupe B-1"
+    e = lambda nom, n: depot / f"{nom}_{1000000 + n}_assignsubmission_file"
+    a, b, c = e("Alice MARTIN", 1), e("Bob DURAND", 2), e("Chloé PETIT", 3)
+    for x in (a, b, c):
+        x.mkdir(parents=True)
+    accents = FAC.replace("'Entrez n (0 a 12) : '", "'Entrez n (0 à 12) : '")
+    (a / "amartin_ex1.pas").write_text(accents, encoding="utf-8")
+    (a / "amartin_ex1.o").write_bytes(b"\xcf\xfa\xed\xfe\0\0object")
+    (a / "amartin_ex1").write_bytes(b"\xcf\xfa\xed\xfe\0\0\0exec")       # exécutable macOS
+    (a / "Exercice 2 amartin.pas").write_text(VOY, encoding="utf-8")
+    (b / "exam.pas").write_text(FAC.replace("fact", "calc"))              # sans mot-clé : par élimination
+    (b / "exo2bdurand.pas").write_text(VOY)
+    (c / "Factorielle_cpetit.pas").write_text(FAC)                        # reconnu par mot-clé
+    (c / "CompteVoyelles_cpetit.pas").write_text(VOY)
+    return depot
+
+
+def test_depot_sans_sujet(tmp_path):
+    from tpnote.service import Atelier
+    at = Atelier(tmp_path / "atelier")
+    sid = at.sujet_rapide("TP noté B 2025", [{"titre": "Factorielle", "mots_cles": "function fact"},
+                                              {"titre": "Voyelles", "mots_cles": "nbVoyelles, estVoyelle"}])
+    assert sid == "tp-note-b-2025" and at.sujet_rapide("TP noté B 2025") == sid     # réutilisé
+    assert [e.titre for e in at.sujet(sid).exercices] == ["Factorielle", "Voyelles"]
+    at.importer_groupe(sid, "B", depot_sans_sujet(tmp_path))
+    at.corriger_groupe(sid, "B")
+    t = at.tableau_groupe(sid, "B")
+    for l in t["etudiants"]:
+        assert l["exos"]["exo1"]["compile"] and l["exos"]["exo2"]["compile"], l
+        assert l["exos"]["exo1"]["tests_total"] == 0 and l["exos"]["exo1"]["compilation"] == 2
+        assert "nom non conforme" not in l["remarques_auto"] and "non identifié" not in l["remarques_auto"]
+    bob = ligne(t, "DURAND")
+    assert "exam.pas : rattaché à exo1 par élimination" in bob["remarques_auto"]
+    al = at.etudiant(ligne(t, "MARTIN")["id"])
+    assert len(al["fichiers"]) == 2                                       # ni .o ni exécutable
+    assert "à 12" in next(f for f in al["fichiers"] if f["exo"] == "exo1")["source"]

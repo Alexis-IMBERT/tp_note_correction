@@ -32,6 +32,8 @@ def router(at: Atelier, m: str, chemin: str, q: dict, d: dict):
         return at.importer_notes(d["sujet"], d["groupe"], d["chemin"])
     if chemin == "/api/sujet/nouveau":
         return {"dossier": str(at.nouveau_sujet(d["id"], d.get("titre", ""), int(d.get("exercices", 2))))}
+    if chemin == "/api/sujet/rapide":
+        return {"sujet": at.sujet_rapide(d.get("titre", ""), d.get("exercices", 2), d.get("id"))}
     if chemin == "/api/sujet/verifier":
         return at.verifier_sujet(d["sujet"])
     raise KeyError(f"route inconnue : {chemin}")

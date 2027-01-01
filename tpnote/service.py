@@ -121,6 +121,40 @@ class Atelier:
         shutil.copy(MODELE / "tests.py", d / "tests.py")
         return d
 
+    def sujet_rapide(self, titre: str, exercices: list[dict] | int = 2, sujet_id: str | None = None) -> str:
+        """Sujet minimal, sans tests ni solutions, pour corriger un dépôt tout de suite (compilation,
+        commentaires, notes). `exercices` : nombre, ou liste de {titre, mots_cles} ; les mots-clés
+        (séparés par des virgules) servent à reconnaître l'exercice dans le code quand le nom du fichier
+        ne contient pas « exo1 », « ex2 »… Renvoie l'identifiant (réutilisé s'il existe déjà)."""
+        import json as _json
+        titre = (titre or "").strip() or "TP noté"
+        if sujet_id is None:
+            sujet_id = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", titre).encode("ascii", "ignore")
+                              .decode().lower()).strip("-") or "tp-note"
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", sujet_id):
+            raise ValueError("identifiant de sujet : lettres, chiffres, - _ . uniquement")
+        d = self.racine / "sujets" / sujet_id
+        if (d / "sujet.toml").exists():
+            return sujet_id
+        if isinstance(exercices, int):
+            exercices = [{} for _ in range(exercices)]
+        if not 1 <= len(exercices) <= 9:
+            raise ValueError("entre 1 et 9 exercices")
+        q = lambda s: _json.dumps(s, ensure_ascii=False)          # chaîne TOML valide
+        lignes = [f"# Sujet minimal créé par tpnote (sans tests) : ajouter des tests plus tard si besoin.",
+                  f"id = {q(sujet_id)}", f"titre = {q(titre)}", 'description = ""', "timeout = 2", "",
+                  "[bareme]", "compilation = 2", "qualite = 8", "penalite_retard = 0.5", ""]
+        for k, x in enumerate(exercices, 1):
+            mots = [re.escape(m.strip().lower()) for m in str(x.get("mots_cles") or "").split(",") if m.strip()]
+            lignes += ["[[exercices]]", f'id = "exo{k}"', f"titre = {q((x.get('titre') or '').strip() or f'Exercice {k}')}",
+                       "fichiers = []",
+                       f"motif_nom = {q(rf'(exo|ex|exercice|exercise)[ _-]?{k}(?!\d)')}",
+                       f"motif_contenu = {q('|'.join(mots))}", ""]
+        d.mkdir(parents=True)
+        (d / "sujet.toml").write_text("\n".join(lignes), encoding="utf-8")
+        self.sujet(sujet_id)                                          # vérifie que le fichier se relit
+        return sujet_id
+
     def verifier_sujet(self, sujet_id: str) -> dict:
         """Lance les tests sur les solutions de référence : ils doivent tous passer."""
         s = self.sujet(sujet_id)
@@ -236,10 +270,20 @@ class Atelier:
                             qualite=r.qualite, source=src, _score=(r.nb_ok, r.compile_ok)))
             if not p.suffix:
                 remarques.append(f"{p.name} : fichier sans extension")
-            elif p.name.lower() not in attendus:
+            elif attendus and p.name.lower() not in attendus:
                 remarques.append(f"{p.name} : nom non conforme (attendu {' / '.join(sorted(attendus))})")
-            if exo is None:
-                remarques.append(f"{p.name} : exercice non identifié")
+        # élimination : un seul fichier non reconnu et un seul exercice sans fichier -> on les associe
+        inconnus = [f for f in res if f["exo"] is None]
+        sans = [x for x in s.exercices if not any(f["exo"] == x.id for f in res)]
+        if len(inconnus) == 1 and len(sans) == 1:
+            f = inconnus[0]
+            r = evaluer_source(s, sans[0].id, f["source"], Path(f["chemin"]).name)
+            f.update(exo=sans[0].id, compile_ok=r.compile_ok, journal=r.journal_compilation,
+                     tests=[t.to_dict() for t in r.tests], qualite=r.qualite, _score=(r.nb_ok, r.compile_ok))
+            remarques.append(f"{Path(f['chemin']).name} : rattaché à {sans[0].id} par élimination")
+        for f in res:
+            if f["exo"] is None:
+                remarques.append(f"{Path(f['chemin']).name} : exercice non identifié")
         for x in s.exercices:
             candidats = [f for f in res if f["exo"] == x.id]
             if not candidats:

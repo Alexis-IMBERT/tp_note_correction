@@ -55,8 +55,16 @@ Reprendre des notes déjà saisies (ex. `notes_indicatives_groupe_C.csv`) :
 
 1. Ouvrir le site dans **Chrome ou Edge** (version 137 ou plus, sur ordinateur). Firefox et Safari ne permettent pas
    à une page de modifier un dossier de l'ordinateur : le site le détecte et l'indique.
-2. « Ouvrir un dossier d'atelier… » : le dossier de la CLI (`sujets/`, `depots/`, `tpnote.db`) ou un dossier vide
-   (le site propose alors d'y ajouter le sujet de démonstration).
+2. « Ouvrir un dossier… » :
+   - **un dépôt Moodle** (un sous-dossier « Prénom NOM_1234567_assignsubmission_file » par étudiant), même sans sujet
+     ni tests : le site propose un sujet minimal (titre, nombre d'exercices, mots-clés facultatifs), demande un
+     **dossier de travail** séparé, y importe les copies et les compile toutes. Rien n'est écrit dans le dépôt ;
+   - **un atelier** (le dossier de la CLI : `sujets/`, `depots/`, `tpnote.db`) ;
+   - **un dossier vide** pour commencer un atelier (le site propose le sujet de démonstration).
+
+   Sans tests, chaque fichier est rattaché à un exercice par son nom (« exo1 », « ex2 », « Exercice 1 »…), sinon par un
+   mot-clé de son code, sinon par élimination ; les `.o` et exécutables sont ignorés. Des tests peuvent être ajoutés
+   plus tard dans `sujet.toml`.
 3. Les dossiers ouverts sont retenus (IndexedDB du navigateur) : « Récents » les rouvre en un clic
    (le navigateur redemande l'autorisation d'accès).
 

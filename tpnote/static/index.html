@@ -68,6 +68,10 @@ tbody tr.actif { background: var(--sel); box-shadow: inset 3px 0 0 var(--accent)
 .tests { list-style: none; margin: 0; padding: 0; }
 .tests li { padding: 3px 0; display: flex; gap: 8px; align-items: baseline; }
 .tests .det { color: var(--doux); font-size: 12px; font-family: var(--mono); word-break: break-word; }
+[hidden] { display: none !important; }
+#dlgTests { width: min(780px, 95vw); }
+#dlgTests textarea { width: 100%; font-family: var(--mono); }
+#dlgTests .tests li { align-items: center; }
 .form { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; }
 .form textarea { width: 100%; min-height: 84px; resize: vertical; }
 .form input[type=number] { width: 90px; }
@@ -136,10 +140,50 @@ kbd { font: 11px var(--mono); border: 1px solid var(--bord); border-radius: 3px;
       <button id="nsOk" type="button">Créer</button>
     </div>
     <p class="petit">Crée un sujet <b>sans tests</b> (<code>sujets/&lt;id&gt;/sujet.toml</code>) : les copies sont compilées et vous saisissez commentaires et notes.
-      Les fichiers sont rattachés aux exercices par leur nom (« exo1 », « ex2 »…) ou par élimination. Pour ajouter des tests ensuite, voir le
-      modèle commenté de <code>tpnote sujet nouveau</code> (CLI) et « Vérifier » sur les solutions.</p>
+      Les fichiers sont rattachés aux exercices par leur nom (« exo1 », « ex2 »…) ou par élimination. Les tests s'ajoutent ensuite au fil
+      de la correction (« ✎ Tests… ») et sont relancés sur toutes les copies.</p>
     <pre id="verifSortie" class="journal" style="display:none;color:inherit"></pre>
     <div class="ligne"><span class="espace"></span><button value="fermer">Fermer</button></div>
+  </form>
+</dialog>
+<dialog id="dlgTests">
+  <form method="dialog">
+    <h3>Tests — <select id="tExo"></select></h3>
+    <p class="petit">Chaque test ajouté, modifié ou supprimé est relancé <b>seul</b> sur toutes les copies du sujet (tous les groupes).
+      Notes, commentaires et remarques saisis à la main ne sont pas touchés. Les tests ajustés sont enregistrés dans
+      <code>sujets/&lt;id&gt;/tests.toml</code> (lu aussi par la CLI) ; <code>sujet.toml</code> n'est jamais réécrit.</p>
+    <div id="tListe"></div>
+    <h4 id="tTitreForm">Nouveau test</h4>
+    <div>
+      <label>Type</label><select id="tType">
+        <option value="execution">exécution : entrées → valeurs attendues dans la sortie</option>
+        <option value="statique">statique : motif (regex) dans le source</option>
+        <option value="unitaire">unitaire : appel de fonction dans un harnais</option></select>
+      <label>Nom</label><input type="text" id="tNom" placeholder="ex. n=0 (borne basse incluse)">
+      <div data-pour="statique">
+        <label>Motif (regex, sans commentaires, casse ignorée)</label><input type="text" id="tMotif" placeholder="\bfunction\s+fact\b">
+        <label>Portée</label><input type="text" id="tPortee" placeholder="tout (défaut) · principal · fonction:NOM">
+        <label><input type="checkbox" id="tAttendu" checked style="width:auto"> le motif doit être présent (décocher : interdit)</label>
+        <label>Message si échec</label><input type="text" id="tSiEchec">
+      </div>
+      <div data-pour="execution">
+        <label>Entrées (une saisie par ligne)</label><textarea id="tEntree" rows="3"></textarea>
+        <label>Valeurs attendues dans la sortie, dans l'ordre (une par ligne)</label><textarea id="tAttendus" rows="3"></textarea>
+        <label>Regex attendue (facultatif)</label><input type="text" id="tRegex">
+        <label>Valeurs interdites (une par ligne, facultatif)</label><textarea id="tAbsents" rows="2"></textarea>
+      </div>
+      <div data-pour="unitaire">
+        <label>Fonction (facultatif : vérifie qu'elle existe)</label><input type="text" id="tFonction" placeholder="fact">
+        <label>Expression Pascal, {v} = valeur testée</label><input type="text" id="tExpr" placeholder="fact({v})">
+        <label>Valeurs de v : « a..b » ou une par ligne</label><textarea id="tValeurs" rows="2" placeholder="0..12"></textarea>
+        <label>Résultats attendus (un par ligne, dans l'ordre des valeurs)</label><textarea id="tAttendusU" rows="3"></textarea>
+        <label>… ou expression Python en v (à la place)</label><input type="text" id="tAttPy" placeholder="v*(v+1)//2">
+        <label>Préambule Pascal (facultatif)</label><textarea id="tPre" rows="2"></textarea>
+      </div>
+    </div>
+    <p id="tEtat" class="petit"></p>
+    <div class="ligne"><button type="button" id="tNouveau">Nouveau test</button><span class="espace"></span><button value="fermer">Fermer</button>
+      <button type="button" class="primaire" id="tOk">Enregistrer et relancer sur toutes les copies</button></div>
   </form>
 </dialog>
 <div class="toast" id="toast"></div>
@@ -306,7 +350,8 @@ function dessinerDetail() {
       </div>
       ${b.consignes_qualite ? `<details style="margin-top:8px"><summary class="petit">Grille qualité</summary><pre class="petit" style="white-space:pre-wrap">${esc(b.consignes_qualite)}</pre></details>` : ""}
     </div>
-    <div class="section"><h3>Compilation et tests ${f ? `— ${esc(f.chemin)}` : ""}</h3>
+    <div class="section"><h3>Compilation et tests ${f ? `— ${esc(f.chemin)}` : ""}
+      <button type="button" id="btTests" class="petit" title="Ajouter ou corriger les tests de cet exercice (relancés sur toutes les copies)">✎ Tests de l'exercice</button></h3>
       ${!f ? `<p>Aucun fichier rendu pour cet exercice.</p>` : `
       <p>${f.compile_ok ? `<span class="badge b-ok">compile</span>` : `<span class="badge b-ko">ne compile pas</span>`}
          <span class="petit">${v.tests_ok}/${v.tests_total} tests réussis</span></p>
@@ -335,6 +380,7 @@ function dessinerDetail() {
   document.querySelectorAll("[data-onglet]").forEach(b => b.onclick = () => { etat.onglet = b.dataset.onglet; dessinerDetail(); });
   $("#btFermer").onclick = fermerDetail;
   $("#btRecorriger").onclick = () => corriger([d.id]);
+  if ($("#btTests")) $("#btTests").onclick = () => ouvrirTests(exo);
   if (exo === "_etudiant") {
     $("#fRetard").onclick = () => $("#fPen").value = etat.tableau.sujet.penalite_retard;
     $("#fEtuOk").onclick = async () => { try { await api("/api/etudiant", { id: d.id, penalite: num($("#fPen").value) || 0, remarques: $("#fRem").value }); toast("Enregistré"); await rafraichir(); } catch (e) { erreur(e); } };
@@ -359,16 +405,20 @@ function fermerDetail() { etat.selection = null; majHash(); $("#main").classList
 async function rafraichir() { await chargerGroupe(); }
 
 // ------------------------------------------------------------------ actions
+async function suivre(tache, zones) {
+  let t;
+  do { await new Promise(r => setTimeout(r, 400)); t = await api(`/api/tache?id=${tache}`);
+    zones.forEach(z => z.textContent = t.total ? `${t.fait}/${t.total} — ${t.courant}` : "démarrage…"); } while (!t.fini);
+  zones.forEach(z => z.textContent = "");
+  if (t.erreur) throw new Error(t.erreur);
+  return t.resultat;
+}
 async function corriger(ids) {
   try {
     $("#btCorriger").disabled = true;
     const { tache } = await api("/api/groupe/corriger", { sujet: etat.sujet, groupe: etat.groupe, etudiants: ids || null });
-    let t;
-    do { await new Promise(r => setTimeout(r, 400)); t = await api(`/api/tache?id=${tache}`);
-      $("#progression").textContent = t.total ? `${t.fait}/${t.total} — ${t.courant}` : "démarrage…"; } while (!t.fini);
-    $("#progression").textContent = "";
-    if (t.erreur) throw new Error(t.erreur);
-    toast(`${t.resultat.corriges} copie(s) compilée(s) et testée(s)`);
+    const r = await suivre(tache, [$("#progression")]);
+    toast(`${r.corriges} copie(s) compilée(s) et testée(s)`);
     await chargerSujets();
   } catch (e) { erreur(e); } finally { $("#btCorriger").disabled = false; }
 }
@@ -404,7 +454,9 @@ $("#btSujets").onclick = () => { dessinerSujets(); $("#dlgSujets").showModal(); 
 function dessinerSujets() {
   $("#listeSujets").innerHTML = etat.sujets.map(s => `<div class="section"><b>${esc(s.titre)}</b> <span class="petit">(${esc(s.id)})</span>
     <button type="button" data-verif="${esc(s.id)}">Vérifier sur les solutions</button>
+    <button type="button" data-tests="${esc(s.id)}">✎ Tests…</button>
     <div class="petit">${s.exercices.map(e => `${esc(e.id)} : ${e.tests.statique.length} statiques, ${e.tests.execution.length} exécution, ${e.tests.unitaire.length} unitaires${e.tests_python ? " + tests Python" : ""}`).join(" · ")}</div></div>`).join("") || "<p>Aucun sujet.</p>";
+  document.querySelectorAll("[data-tests]").forEach(b => b.onclick = () => { $("#dlgSujets").close(); ouvrirTests(null, b.dataset.tests); });
   document.querySelectorAll("[data-verif]").forEach(b => b.onclick = async () => {
     const o = $("#verifSortie"); o.style.display = "block"; o.textContent = "Vérification…";
     try { const v = await api("/api/sujet/verifier", { sujet: b.dataset.verif });
@@ -417,6 +469,80 @@ $("#nsOk").onclick = async () => {
   try { const r = await api("/api/sujet/rapide", { id: $("#nsId").value.trim() || null, titre: $("#nsTitre").value, exercices: +$("#nsExos").value });
     toast("Sujet prêt : " + r.sujet); await chargerSujets(); dessinerSujets(); } catch (e) { erreur(e); }
 };
+// ------------------------------------------------------------------ tests ajustables
+const tEtat = { sujet: null, exo: null, defs: null, edition: null };     // edition : {type, index} ou null
+const lignes = v => v.split("\n").map(x => x.trim()).filter(x => x !== "");
+const valeur = x => /^-?\d+$/.test(x) ? parseInt(x, 10) : /^-?\d+[.,]\d+$/.test(x) ? parseFloat(x.replace(",", ".")) : x;
+const resume = (ty, t) => ty === "statique" ? `${t.attendu === false ? "absent" : "présent"} : /${t.motif}/${t.portee ? " dans " + t.portee : ""}`
+  : ty === "execution" ? `${JSON.stringify(t.entree || [])} → ${JSON.stringify(t.attendus || [])}${t.regex ? " /" + t.regex + "/" : ""}${t.absents ? " sans " + JSON.stringify(t.absents) : ""}`
+  : `${t.expression} pour ${t.plage ? t.plage.join("..") : JSON.stringify(t.valeurs || [])} → ${t.attendu_py ? "py: " + t.attendu_py : JSON.stringify(t.attendus)}`;
+async function ouvrirTests(exo, sujet) {
+  tEtat.sujet = sujet || etat.sujet;
+  if (!tEtat.sujet) return toast("Aucun sujet");
+  try { tEtat.defs = await api(`/api/sujet/tests?sujet=${encodeURIComponent(tEtat.sujet)}`); } catch (e) { return erreur(e); }
+  tEtat.exo = exo && tEtat.defs.exercices.some(x => x.id === exo) ? exo : tEtat.defs.exercices[0].id;
+  $("#tExo").innerHTML = tEtat.defs.exercices.map(x => `<option value="${esc(x.id)}">${esc(x.id)} — ${esc(x.titre)}</option>`).join("");
+  $("#tExo").value = tEtat.exo;
+  remplirFormTest(null); dessinerTests();
+  if (!$("#dlgTests").open) $("#dlgTests").showModal();
+}
+function dessinerTests() {
+  const x = tEtat.defs.exercices.find(x => x.id === tEtat.exo);
+  const n = ["statique", "execution", "unitaire"].reduce((a, ty) => a + x[ty].length, 0);
+  $("#tListe").innerHTML = (n ? "" : `<p class="petit">Aucun test pour cet exercice : les copies sont seulement compilées.</p>`) +
+    ["statique", "execution", "unitaire"].filter(ty => x[ty].length).map(ty => `<div class="section"><b>${ty}</b>${x.ajustes.includes(ty) ? ` <span class="petit">(tests.toml)</span>` : ""}
+    <ul class="tests">${x[ty].map((t, i) => `<li><div><div>${esc(t.nom)}</div><div class="det">${esc(resume(ty, t))}</div></div>
+      <span class="espace"></span><button type="button" data-modif="${ty}:${i}">Modifier</button><button type="button" data-suppr="${ty}:${i}">Supprimer</button></li>`).join("")}</ul></div>`).join("");
+  document.querySelectorAll("[data-modif]").forEach(b => b.onclick = () => { const [ty, i] = b.dataset.modif.split(":"); remplirFormTest({ type: ty, index: +i }); });
+  document.querySelectorAll("[data-suppr]").forEach(b => b.onclick = () => { const [ty, i] = b.dataset.suppr.split(":");
+    const t = x[ty][+i]; if (confirm(`Supprimer le test « ${t.nom} » et retirer son résultat de toutes les copies ?`)) envoyerTest({ type: ty, index: +i, test: null }); });
+}
+function montrerChamps() { document.querySelectorAll("#dlgTests [data-pour]").forEach(d => d.hidden = d.dataset.pour !== $("#tType").value); }
+function remplirFormTest(ed) {
+  tEtat.edition = ed;
+  const x = tEtat.defs.exercices.find(x => x.id === tEtat.exo), t = ed ? x[ed.type][ed.index] : {};
+  $("#tTitreForm").textContent = ed ? `Modifier « ${t.nom} »` : "Nouveau test";
+  $("#tType").value = ed ? ed.type : $("#tType").value; $("#tType").disabled = !!ed;
+  const txt = a => (a || []).join("\n");
+  $("#tNom").value = t.nom || ""; $("#tMotif").value = t.motif || ""; $("#tPortee").value = t.portee || "";
+  $("#tAttendu").checked = t.attendu !== false; $("#tSiEchec").value = t.si_echec || "";
+  $("#tEntree").value = txt(t.entree); $("#tAttendus").value = ed && ed.type === "execution" ? txt(t.attendus) : "";
+  $("#tRegex").value = t.regex || ""; $("#tAbsents").value = txt(t.absents);
+  $("#tFonction").value = t.fonction || ""; $("#tExpr").value = t.expression || "";
+  $("#tValeurs").value = t.plage ? t.plage.join("..") : txt(t.valeurs);
+  $("#tAttendusU").value = ed && ed.type === "unitaire" ? txt(t.attendus) : ""; $("#tAttPy").value = t.attendu_py || ""; $("#tPre").value = t.preambule || "";
+  montrerChamps();
+}
+function lireFormTest() {
+  const ty = $("#tType").value, t = { nom: $("#tNom").value.trim() };
+  if (ty === "statique") Object.assign(t, { motif: $("#tMotif").value, portee: $("#tPortee").value.trim(), si_echec: $("#tSiEchec").value.trim(),
+    ...($("#tAttendu").checked ? {} : { attendu: false }) });
+  if (ty === "execution") Object.assign(t, { entree: lignes($("#tEntree").value), attendus: lignes($("#tAttendus").value).map(valeur),
+    regex: $("#tRegex").value, absents: lignes($("#tAbsents").value) });
+  if (ty === "unitaire") {
+    const v = $("#tValeurs").value.trim(), m = v.match(/^(-?\d+)\s*\.\.\s*(-?\d+)$/);
+    Object.assign(t, { fonction: $("#tFonction").value.trim(), expression: $("#tExpr").value.trim(), preambule: $("#tPre").value,
+      attendus: lignes($("#tAttendusU").value).map(valeur), attendu_py: $("#tAttPy").value.trim(),
+      ...(m ? { plage: [+m[1], +m[2]] } : { valeurs: lignes(v).map(valeur) }) });
+  }
+  return { type: ty, test: t };
+}
+async function envoyerTest({ type, index, test }) {
+  $("#tOk").disabled = true;
+  try {
+    const { tache } = await api("/api/sujet/test", { sujet: tEtat.sujet, exo: tEtat.exo, type, index: index ?? null, test });
+    const r = await suivre(tache, [$("#tEtat"), $("#progression")]);
+    toast(test ? `« ${r.test.nom} » relancé : réussi sur ${r.reussis}/${r.fichiers} fichier(s)` : `Test supprimé (${r.fichiers} fichier(s) mis à jour)`);
+    await ouvrirTests(tEtat.exo, tEtat.sujet);
+    await chargerSujets();
+    if (etat.selection) await ouvrirDetail(etat.selection, false);
+  } catch (e) { $("#tEtat").textContent = "Erreur : " + e.message; } finally { $("#tOk").disabled = false; }
+}
+$("#tExo").onchange = e => { tEtat.exo = e.target.value; remplirFormTest(null); dessinerTests(); };
+$("#tType").onchange = montrerChamps;
+$("#tNouveau").onclick = () => remplirFormTest(null);
+$("#tOk").onclick = () => { const f = lireFormTest(); envoyerTest({ ...f, index: tEtat.edition ? tEtat.edition.index : null }); };
+
 document.addEventListener("keydown", e => {
   if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) || document.querySelector("dialog[open]")) return;
   if (e.key === "Escape") fermerDetail();

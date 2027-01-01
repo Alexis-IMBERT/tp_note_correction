@@ -14,7 +14,8 @@ from typing import Callable
 
 from . import pascal
 from .donnees import Base, maintenant
-from .sujet import Sujet, charger_sujet, evaluer_source, lister_sujets
+from .sujet import (PLACEHOLDER_EXEC, TYPES, Sujet, Test, charger_sujet, ecrire_tests_ajustes, evaluer_source,
+                    evaluer_tests, lire_tests_ajustes, lister_sujets, valider_test)
 
 MODELE = Path(__file__).parent / "modele"
 
@@ -258,48 +259,147 @@ class Atelier:
         dossier = self.racine / e["dossier"]
         fichiers = sorted(p for p in dossier.rglob("*") if est_source_pascal(p)) if dossier.exists() else []
         res = []
-        attendus = {f.lower() for x in s.exercices for f in x.fichiers}
-        remarques = []
         for p in fichiers:
             src = pascal.lire_source(p)
             exo = s.identifier(p, src)
             r = evaluer_source(s, exo, src, p.name)
-            rel = str(p.relative_to(dossier))
-            res.append(dict(chemin=rel, exo=exo, retenu=False, compile_ok=r.compile_ok,
-                            journal=r.journal_compilation, tests=[t.to_dict() for t in r.tests],
-                            qualite=r.qualite, source=src, _score=(r.nb_ok, r.compile_ok)))
-            if not p.suffix:
-                remarques.append(f"{p.name} : fichier sans extension")
-            elif attendus and p.name.lower() not in attendus:
-                remarques.append(f"{p.name} : nom non conforme (attendu {' / '.join(sorted(attendus))})")
+            res.append(dict(chemin=str(p.relative_to(dossier)), exo=exo, retenu=False, elimine=False,
+                            compile_ok=r.compile_ok, journal=r.journal_compilation,
+                            tests=[t.to_dict() for t in r.tests], qualite=r.qualite, source=src))
         # élimination : un seul fichier non reconnu et un seul exercice sans fichier -> on les associe
         inconnus = [f for f in res if f["exo"] is None]
         sans = [x for x in s.exercices if not any(f["exo"] == x.id for f in res)]
         if len(inconnus) == 1 and len(sans) == 1:
             f = inconnus[0]
             r = evaluer_source(s, sans[0].id, f["source"], Path(f["chemin"]).name)
-            f.update(exo=sans[0].id, compile_ok=r.compile_ok, journal=r.journal_compilation,
-                     tests=[t.to_dict() for t in r.tests], qualite=r.qualite, _score=(r.nb_ok, r.compile_ok))
-            remarques.append(f"{Path(f['chemin']).name} : rattaché à {sans[0].id} par élimination")
+            f.update(exo=sans[0].id, elimine=True, compile_ok=r.compile_ok, journal=r.journal_compilation,
+                     tests=[t.to_dict() for t in r.tests], qualite=r.qualite)
+        self._finaliser(s, e, res)
+
+    def _finaliser(self, s: Sujet, e: dict, res: list[dict]) -> None:
+        """Choisit le fichier retenu par exercice, recalcule les remarques automatiques et enregistre.
+        Ne touche ni aux évaluations (notes, commentaires) ni aux remarques saisies à la main."""
+        attendus = {f.lower() for x in s.exercices for f in x.fichiers}
+        remarques = []
+        for f in res:
+            nom = Path(f["chemin"]).name
+            if not Path(nom).suffix:
+                remarques.append(f"{nom} : fichier sans extension")
+            elif attendus and nom.lower() not in attendus:
+                remarques.append(f"{nom} : nom non conforme (attendu {' / '.join(sorted(attendus))})")
+        for f in res:
+            if f.get("elimine"):
+                remarques.append(f"{Path(f['chemin']).name} : rattaché à {f['exo']} par élimination")
         for f in res:
             if f["exo"] is None:
                 remarques.append(f"{Path(f['chemin']).name} : exercice non identifié")
+        for f in res:
+            f["retenu"] = False
         for x in s.exercices:
             candidats = [f for f in res if f["exo"] == x.id]
             if not candidats:
-                if fichiers:
+                if res:
                     remarques.append(f"{x.id} : aucun fichier rendu")
                 continue
-            best = max(candidats, key=lambda f: f["_score"])
+            best = max(candidats, key=lambda f: (sum(t["ok"] for t in f["tests"]), bool(f["compile_ok"])))
             best["retenu"] = True
             if len(candidats) > 1:
                 remarques.append(f"{x.id} : plusieurs fichiers, retenu {best['chemin']}")
-            remarques += sorted({t["remarque"] for t in best["tests"] if t["remarque"]})
-        if not fichiers:
+            remarques += sorted({t["remarque"] for t in best["tests"] if t.get("remarque")})
+        if not res:
             remarques.append("aucun fichier Pascal rendu")
         uniques = list(dict.fromkeys(remarques))
         uniques = [r for r in uniques if not any(o != r and o.startswith(r) for o in uniques)]  # garde la plus précise
         self.base.remplacer_fichiers(e["id"], res, " | ".join(uniques))
+
+    # ------------------------------------------------------ tests ajustables
+    def tests_sujet(self, sujet_id: str) -> dict:
+        s = self.sujet(sujet_id)
+        return dict(sujet=s.id, exercices=[dict(id=x.id, titre=x.titre, ajustes=x.ajustes,
+                                                **{t: x.definitions(t) for t in TYPES}) for x in s.exercices])
+
+    def modifier_test(self, sujet_id: str, exo_id: str, type_: str, index: int | None = None,
+                      test: dict | None = None, progression: Callable[[int, int, str], None] | None = None) -> dict:
+        """Ajoute (index None), modifie (index, test) ou supprime (index, test None) un test déclaratif,
+        l'enregistre dans sujets/<id>/tests.toml, puis relance CE test sur toutes les copies du sujet
+        (tous les groupes). Les notes, commentaires et remarques saisis à la main sont conservés."""
+        s = self.sujet(sujet_id)
+        x = s.exercice(exo_id)
+        liste = [dict(t) for t in x.definitions(type_)]
+        if index is not None and not 0 <= index < len(liste):
+            raise ValueError(f"test {type_} n° {index} inexistant pour {exo_id}")
+        if test is None and index is None:
+            raise ValueError("rien à faire : donner un test, un index, ou les deux")
+        ancien = liste[index] if index is not None else None
+        if test is not None:
+            test = valider_test(type_, test)
+            autres = {t["nom"] for ty in TYPES for i, t in enumerate(x.definitions(ty))
+                      if not (ty == type_ and i == index)}
+            autres.add(PLACEHOLDER_EXEC)
+            if test["nom"] in autres:
+                raise ValueError(f"un test « {test['nom']} » existe déjà dans {exo_id}")
+            if index is None:
+                liste.append(test)
+            else:
+                liste[index] = test
+        else:
+            liste.pop(index)
+        ajuste = lire_tests_ajustes(s.dossier)
+        ajuste.setdefault(exo_id, {})[type_] = liste
+        ecrire_tests_ajustes(s.dossier, ajuste)
+        s = self.sujet(sujet_id)
+        retires = {(type_, ancien["nom"])} if ancien else set()
+        change = (type_, test["nom"]) if test else None
+        return dict(sujet=sujet_id, exo=exo_id, type=type_, test=test,
+                    **self.relancer_tests(s, exo_id, change, retires, progression))
+
+    def relancer_tests(self, s: Sujet, exo_id: str, change: tuple[str, str] | None,
+                       retires: set[tuple[str, str]], progression=None) -> dict:
+        """Met à jour les résultats des fichiers de l'exercice : relance le test `change` (et ceux qui
+        manqueraient), retire les résultats des tests `retires`, garde tous les autres tels quels."""
+        x = s.exercice(exo_id)
+        defs = {(ty, t["nom"]): t for ty in TYPES for t in x.definitions(ty)}
+        etus = self.base.q("SELECT e.* FROM etudiants e JOIN groupes g ON g.id = e.groupe_id WHERE g.sujet=? "
+                           "ORDER BY g.nom, e.nom, e.prenom", (s.id,))
+        n_fichiers = n_ok = 0
+        for i, e in enumerate(etus, 1):
+            res = self._fichiers(e["id"])
+            if any(f["exo"] == exo_id for f in res):
+                for f in res:
+                    if f["exo"] != exo_id:
+                        continue
+                    f["tests"] = self._fusionner(s, x, f, defs, change, retires)
+                    n_fichiers += 1
+                    if change:
+                        n_ok += any(t["ok"] for t in f["tests"] if (t["categorie"], t["nom"]) == change)
+                self._finaliser(s, e, res)
+            if progression:
+                progression(i, len(etus), e["nom_complet"])
+        return dict(copies=len(etus), fichiers=n_fichiers, reussis=n_ok if change else None)
+
+    def _fusionner(self, s: Sujet, x, f: dict, defs: dict, change, retires) -> list[dict]:
+        def decl(t):           # résultats enregistrés avant l'ajout du champ « decl » : par le nom
+            return t["decl"] if "decl" in t else ((t["categorie"], t["nom"]) in defs or (t["categorie"], t["nom"])
+                                                   in retires or t["nom"] == PLACEHOLDER_EXEC)
+        garde = {(t["categorie"], t["nom"]): t for t in f["tests"] if decl(t) and (t["categorie"], t["nom"]) != change
+                 and (t["categorie"], t["nom"]) not in retires}
+        voulus = [("statique", t) for t in x.statique]
+        if f["compile_ok"]:
+            voulus += [("execution", t) for t in x.execution]
+        voulus += [("unitaire", t) for t in x.unitaire]
+        a_lancer = [(ty, t) for ty, t in voulus if (ty, t["nom"]) not in garde]
+        nouveaux = {(ty, t["nom"]): r.to_dict()
+                    for (ty, t), r in zip(a_lancer, evaluer_tests(s, x.id, f["source"], a_lancer))} if a_lancer else {}
+        def r(ty, t):
+            return garde.get((ty, t["nom"])) or nouveaux[(ty, t["nom"])]
+        out = [r("statique", t) for t in x.statique]
+        if f["compile_ok"]:
+            out += [r("execution", t) for t in x.execution]
+        elif x.execution:
+            out.append(garde.get(("execution", PLACEHOLDER_EXEC)) or
+                       Test(PLACEHOLDER_EXEC, False, "non compilé", "execution", decl=True).to_dict())
+        out += [r("unitaire", t) for t in x.unitaire]
+        return out + [t for t in f["tests"] if not decl(t)]
 
     # --------------------------------------------------------------- lecture
     def _note_exo(self, x, fichier: dict | None, ev: dict | None) -> dict:

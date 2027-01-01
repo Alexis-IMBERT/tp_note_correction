@@ -27,7 +27,7 @@ Aucune autre dépendance (interface web = bibliothèque standard).
 
 ```
 atelier/
-  sujets/<id>/sujet.toml   tests.py   solutions/      ← un dossier par sujet
+  sujets/<id>/sujet.toml   tests.toml   tests.py   solutions/   ← un dossier par sujet
   depots/<sujet>/<groupe>/…                           ← copies importées (créé par tpnote)
   tpnote.db                                           ← résultats, notes, commentaires, historique
 ```
@@ -63,8 +63,8 @@ Reprendre des notes déjà saisies (ex. `notes_indicatives_groupe_C.csv`) :
    - **un dossier vide** pour commencer un atelier (le site propose le sujet de démonstration).
 
    Sans tests, chaque fichier est rattaché à un exercice par son nom (« exo1 », « ex2 », « Exercice 1 »…), sinon par un
-   mot-clé de son code, sinon par élimination ; les `.o` et exécutables sont ignorés. Des tests peuvent être ajoutés
-   plus tard dans `sujet.toml`.
+   mot-clé de son code, sinon par élimination ; les `.o` et exécutables sont ignorés. Des tests s'ajoutent ensuite
+   au fil de la correction (voir « Ajuster les tests pendant la correction »).
 3. Les dossiers ouverts sont retenus (IndexedDB du navigateur) : « Récents » les rouvre en un clic
    (le navigateur redemande l'autorisation d'accès).
 
@@ -114,6 +114,19 @@ crée `sujets/paques-2027/` à partir d'un modèle commenté. Les tests se décl
 Pour le reste (sorties libres complexes, variantes tolérées…), `tests.py` peut définir
 `tests_<exo>(ctx)` qui renvoie une liste de `Test` (voir le modèle et `exemple/sujets/demo/tests.py`).
 `consignes_qualite` (grille /8) est affichée dans l'interface et transmise au LLM.
+
+### Ajuster les tests pendant la correction
+
+Dans l'interface (site ou `tpnote web`), « ✎ Tests de l'exercice » (fiche d'un étudiant) ou « Sujets… → ✎ Tests… »
+permet d'ajouter, de modifier ou de supprimer un test statique, d'exécution ou unitaire. Le test concerné est relancé
+**seul** sur toutes les copies du sujet, tous groupes compris (les autres résultats sont repris tels quels ; une copie
+n'est recompilée que pour un test d'exécution). Le fichier retenu par exercice et les remarques automatiques sont
+recalculés ; les notes, commentaires, validations et remarques saisis à la main ne sont pas touchés.
+
+Les tests ajustés sont écrits dans `sujets/<id>/tests.toml` : pour chaque exercice et chaque type qui y figure, la
+liste **remplace** celle de `sujet.toml`, qui n'est jamais réécrit (ses commentaires restent). La CLI lit ce fichier
+aussi ; le supprimer revient aux tests de `sujet.toml`. Une modification faite hors de l'interface (éditeur, CLI)
+n'est prise en compte qu'à la correction suivante (« Compiler et tester »).
 
 **Toujours lancer `tpnote sujet verifier <id>`** : un test qui échoue sur un corrigé est faux ou trop strict.
 Conseil : ajouter aussi des mutants (corrigé modifié) dans `tests/` (programmes corrigés légèrement modifiés).

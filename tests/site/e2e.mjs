@@ -152,6 +152,26 @@ try {
            "sujet sans tests : les 2 copies sont importées et compilées (exercices reconnus par nom, mot-clé ou élimination)");
   verifier(brut.tab.etudiants.find(l => l.nom === "DURAND").remarques_auto.includes("élimination"), "fichier sans numéro rattaché par élimination");
   verifier(brut.inchange, "rien n'est écrit dans le dépôt");
+
+  // ---- test ajouté pendant la correction, depuis l'interface : relancé seul sur toutes les copies
+  const aj = await page.evaluate(async sujet => {
+    const q = s => document.querySelector(s);
+    await ouvrirTests("exo1", sujet);
+    const vide = q("#tListe").textContent.includes("Aucun test");
+    q("#tType").value = "execution"; q("#tType").dispatchEvent(new Event("change"));
+    const champsVisibles = !q('[data-pour="execution"]').hidden && q('[data-pour="unitaire"]').hidden;
+    q("#tNom").value = "5! = 120"; q("#tEntree").value = "5"; q("#tAttendus").value = "120";
+    q("#tOk").click();
+    for (let i = 0; i < 300 && !q("#tListe").textContent.includes("5! = 120"); i++) await new Promise(r => setTimeout(r, 200));
+    const tab = await tpnoteApi(`/api/groupe?sujet=${sujet}&groupe=B`);
+    const defs = await tpnoteApi(`/api/sujet/tests?sujet=${sujet}`);
+    q("#dlgTests").close();
+    return { vide, champsVisibles, tab, defs, etat: q("#tEtat").textContent };
+  }, brut.sujet);
+  verifier(aj.vide && aj.champsVisibles, "fenêtre « Tests » : exercice sans test, champs du type choisi");
+  verifier(aj.defs.exercices[0].execution.length === 1 && aj.defs.exercices[0].ajustes.includes("execution") &&
+           aj.tab.etudiants.every(l => l.exos.exo1.tests_total === 1 && l.exos.exo1.tests_ok === 1 && l.exos.exo2.tests_total === 0) &&
+           !aj.etat.includes("Erreur"), "test ajouté depuis l'interface, relancé sur toutes les copies de exo1 seulement " + aj.etat);
 } finally {
   await navigateur.close(); srv.close();
 }

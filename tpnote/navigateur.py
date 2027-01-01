@@ -83,6 +83,10 @@ def requete(methode: str, chemin: str, q_json: str, corps_json: str, progression
     if methode == "POST" and chemin == "/api/groupe/corriger":
         prog = (lambda i, n, courant: progression(i, n, courant)) if progression else None
         r = _atelier.corriger_groupe(d["sujet"], d["groupe"], d.get("etudiants"), prog)
+    elif methode == "POST" and chemin == "/api/sujet/test":
+        from .api import modifier_test
+        prog = (lambda i, n, courant: progression(i, n, courant)) if progression else None
+        r = modifier_test(_atelier, d, prog)
     else:
         r = router(_atelier, methode, chemin, q, d)
     if isinstance(r, tuple):

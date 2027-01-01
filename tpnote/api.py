@@ -15,6 +15,8 @@ def router(at: Atelier, m: str, chemin: str, q: dict, d: dict):
             return at.tableau_groupe(q["sujet"], q["groupe"])
         if chemin == "/api/etudiant":
             return at.etudiant(int(q["id"]))
+        if chemin == "/api/sujet/tests":
+            return at.tests_sujet(q["sujet"])
         if chemin == "/api/export.csv":
             txt = at.exporter_csv(q["sujet"], q["groupe"])
             return (txt.encode("utf-8-sig"), "text/csv; charset=utf-8", f"notes_{q['sujet']}_{q['groupe']}.csv")
@@ -34,6 +36,14 @@ def router(at: Atelier, m: str, chemin: str, q: dict, d: dict):
         return {"dossier": str(at.nouveau_sujet(d["id"], d.get("titre", ""), int(d.get("exercices", 2))))}
     if chemin == "/api/sujet/rapide":
         return {"sujet": at.sujet_rapide(d.get("titre", ""), d.get("exercices", 2), d.get("id"))}
+    if chemin == "/api/sujet/test":
+        return modifier_test(at, d)
     if chemin == "/api/sujet/verifier":
         return at.verifier_sujet(d["sujet"])
     raise KeyError(f"route inconnue : {chemin}")
+
+
+def modifier_test(at: Atelier, d: dict, progression=None):
+    idx = d.get("index")
+    return at.modifier_test(d["sujet"], d["exo"], d["type"], None if idx is None else int(idx),
+                            d.get("test"), progression)

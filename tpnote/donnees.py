@@ -81,6 +81,10 @@ class Base:
         # ce qui permet au site (qui relit le fichier) et à la CLI de partager le même dossier
         self.cx.execute("PRAGMA journal_mode = DELETE")
         self.cx.executescript(SCHEMA)
+        cols = {r[1] for r in self.cx.execute("PRAGMA table_info(fichiers)")}
+        if "elimine" not in cols:          # ajout 0.3 : fichier rattaché à son exercice par élimination
+            with self.cx:
+                self.cx.execute("ALTER TABLE fichiers ADD COLUMN elimine INTEGER DEFAULT 0")
 
     def q(self, sql: str, params=()) -> list[dict]:
         with self._verrou:
@@ -118,10 +122,10 @@ class Base:
             for f in fichiers:
                 self.cx.execute(
                     "INSERT INTO fichiers (etudiant_id, chemin, exo, retenu, compile_ok, journal, tests, qualite,"
-                    " source, corrige_le) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    " source, corrige_le, elimine) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     (etudiant_id, f["chemin"], f["exo"], int(f["retenu"]), int(f["compile_ok"]), f["journal"],
                      json.dumps(f["tests"], ensure_ascii=False), json.dumps(f["qualite"], ensure_ascii=False),
-                     f["source"], maintenant()))
+                     f["source"], f.get("corrige_le") or maintenant(), int(f.get("elimine", False))))
             self.cx.execute("UPDATE etudiants SET remarques_auto=? WHERE id=?", (remarques_auto, etudiant_id))
 
     def evaluation(self, etudiant_id: int, exo: str) -> dict | None:

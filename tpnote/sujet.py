@@ -4,7 +4,10 @@ Un sujet est un dossier `sujets/<id>/` contenant :
 - `sujet.toml` : métadonnées, barème, exercices et tests déclaratifs ;
 - `tests.py` (facultatif) : tests en Python pour ce que le déclaratif ne couvre pas,
   sous la forme de fonctions `tests_<id_exercice>(ctx)` qui renvoient une liste de `Test` ;
-- `solutions/` : corrigés, utilisés par `tpnote sujet verifier` (tous les tests doivent passer).
+- `solutions/` : corrigés, utilisés par `tpnote sujet verifier` (tous les tests doivent passer) ;
+- `tests.toml` (facultatif) : tests ajustés depuis l'interface pendant la correction. Pour chaque exercice et
+  chaque type présent, sa liste REMPLACE celle de `sujet.toml` (qui n'est jamais réécrit : ses commentaires
+  sont conservés).
 
 Types de tests déclaratifs (voir `modele/sujet.toml` pour un exemple commenté) :
 - `[[exercices.statique]]`  : motif regex présent/absent dans le source (sans commentaires),
@@ -27,6 +30,9 @@ from pathlib import Path
 
 from . import pascal, qualite
 
+TYPES = ("statique", "execution", "unitaire")
+PLACEHOLDER_EXEC = "tests d'exécution"      # résultat unique quand la copie ne compile pas
+
 
 @dataclass
 class Test:
@@ -35,10 +41,11 @@ class Test:
     detail: str = ""
     categorie: str = "execution"      # statique | execution | unitaire | autre
     remarque: str = ""                # à reporter dans les remarques (ex. variante acceptée)
+    decl: bool = False                # test déclaratif (sujet.toml / tests.toml), par opposition à tests.py
 
     def to_dict(self) -> dict:
         return dict(nom=self.nom, ok=self.ok, detail=self.detail,
-                    categorie=self.categorie, remarque=self.remarque)
+                    categorie=self.categorie, remarque=self.remarque, decl=self.decl)
 
 
 @dataclass
@@ -56,6 +63,12 @@ class Exercice:
     statique: list[dict]
     execution: list[dict]
     unitaire: list[dict]
+    ajustes: list[str] = field(default_factory=list)    # types dont la liste vient de tests.toml
+
+    def definitions(self, type_: str) -> list[dict]:
+        if type_ not in TYPES:
+            raise ValueError(f"type de test inconnu : {type_} (attendu {', '.join(TYPES)})")
+        return getattr(self, type_)
 
     @property
     def total(self) -> float:
@@ -117,6 +130,8 @@ class Sujet:
                                     tests=dict(statique=[t["nom"] for t in e.statique],
                                                execution=[t["nom"] for t in e.execution],
                                                unitaire=[t["nom"] for t in e.unitaire]),
+                                    definitions={t: e.definitions(t) for t in TYPES},
+                                    ajustes=e.ajustes,
                                     tests_python=bool(self.module_tests() and hasattr(
                                         self.module_tests(), f"tests_{e.id}")))
                                for e in self.exercices])
@@ -142,11 +157,138 @@ def charger_sujet(dossier: Path) -> Sujet:
             statique=e.get("statique", []), execution=e.get("execution", []),
             unitaire=e.get("unitaire", []),
         ))
+    ajuste = lire_tests_ajustes(dossier)
+    for x in exos:
+        for t in TYPES:
+            if t in ajuste.get(x.id, {}):
+                setattr(x, t, ajuste[x.id][t])
+                x.ajustes.append(t)
     return Sujet(id=d.get("id", dossier.name), titre=d.get("titre", dossier.name),
                  dossier=dossier, description=d.get("description", "").strip(),
                  exercices=exos, penalite_retard=float(bareme.get("penalite_retard", 0)),
                  note_max=float(d.get("note_max", sum(x.total for x in exos) or 20)),
                  timeout=float(d.get("timeout", 2)))
+
+
+# --------------------------------------------------------------------------
+# Tests ajustés depuis l'interface (tests.toml)
+# --------------------------------------------------------------------------
+ENTETE_AJUSTES = """# Tests ajustés depuis l'interface tpnote pendant la correction (fichier réécrit à chaque modification).
+# Pour chaque exercice et chaque type présent ici, la liste REMPLACE celle de sujet.toml.
+# Supprimer ce fichier (ou une de ses sections) revient aux tests de sujet.toml.
+"""
+
+
+def lire_tests_ajustes(dossier: Path) -> dict:
+    p = Path(dossier) / "tests.toml"
+    if not p.exists():
+        return {}
+    with open(p, "rb") as f:
+        return tomllib.load(f)
+
+
+def _toml(v) -> str:
+    """Valeur TOML (chaînes JSON compatibles avec les chaînes TOML de base)."""
+    import json
+    import math
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        if not math.isfinite(v):
+            raise ValueError("valeur non finie interdite")
+        return repr(v)
+    if isinstance(v, str):
+        return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(_toml(x) for x in v) + "]"
+    raise ValueError(f"valeur non prise en charge : {v!r}")
+
+
+def ecrire_tests_ajustes(dossier: Path, donnees: dict) -> None:
+    lignes = [ENTETE_AJUSTES]
+    for exo in sorted(donnees):
+        for type_ in TYPES:
+            if type_ not in donnees[exo]:
+                continue
+            liste = donnees[exo][type_]
+            if not liste:                     # liste vide : tableau explicite (sinon la section disparaîtrait)
+                lignes.append(f"[{exo}]\n{type_} = []\n")
+                continue
+            for t in liste:
+                lignes.append(f"[[{exo}.{type_}]]")
+                lignes += [f"{k} = {_toml(v)}" for k, v in t.items()]
+                lignes.append("")
+    texte = "\n".join(lignes) + "\n"
+    relu = tomllib.loads(texte)               # garde-fou : le fichier doit se relire à l'identique
+    if {e: {t: relu.get(e, {}).get(t) for t in donnees[e]} for e in donnees} != donnees:
+        raise ValueError("écriture de tests.toml incohérente")
+    tmp = Path(dossier) / "tests.toml.tmp"
+    tmp.write_text(texte, encoding="utf-8")
+    tmp.replace(Path(dossier) / "tests.toml")
+
+
+CHAMPS = {
+    "statique": {"nom": str, "motif": str, "portee": str, "attendu": bool, "si_echec": str},
+    "execution": {"nom": str, "entree": list, "attendus": list, "regex": str, "absents": list},
+    "unitaire": {"nom": str, "fonction": str, "expression": str, "plage": list, "valeurs": list,
+                 "attendus": list, "attendu_py": str, "preambule": str},
+}
+OBLIGATOIRES = {"statique": ("nom", "motif"), "execution": ("nom",), "unitaire": ("nom", "expression")}
+
+
+def valider_test(type_: str, t: dict) -> dict:
+    """Contrôle et normalise un test déclaratif saisi dans l'interface (champs vides retirés)."""
+    if type_ not in CHAMPS:
+        raise ValueError(f"type de test inconnu : {type_}")
+    propre = {}
+    for k, v in t.items():
+        if v is None or v == "" or v == []:
+            continue
+        if k not in CHAMPS[type_]:
+            raise ValueError(f"champ inconnu pour un test {type_} : {k}")
+        attendu = CHAMPS[type_][k]
+        if attendu is float and isinstance(v, int):
+            v = float(v)
+        if not isinstance(v, attendu) or (attendu is int and isinstance(v, bool)):
+            raise ValueError(f"{k} : type {attendu.__name__} attendu")
+        if isinstance(v, list) and not all(isinstance(x, (str, int, float)) and not isinstance(x, bool)
+                                           for x in v):
+            raise ValueError(f"{k} : liste de textes ou de nombres attendue")
+        propre[k] = v.strip() if k == "nom" else v
+    for k in OBLIGATOIRES[type_]:
+        if not propre.get(k):
+            raise ValueError(f"champ obligatoire : {k}")
+    for k in ("motif", "regex"):
+        if k in propre:
+            try:
+                re.compile(propre[k])
+            except re.error as e:
+                raise ValueError(f"{k} : expression régulière invalide ({e})") from None
+    if type_ == "statique" and "portee" in propre:
+        p = propre["portee"]
+        if p not in ("tout", "principal") and not re.fullmatch(r"fonction:\w+", p):
+            raise ValueError("portee : « tout », « principal » ou « fonction:NOM »")
+    if type_ == "execution":
+        propre["entree"] = [str(x) for x in propre.get("entree", [])]
+        if not propre.get("attendus") and "regex" not in propre and not propre.get("absents"):
+            raise ValueError("indiquer au moins une valeur attendue, une regex ou une valeur interdite")
+    if type_ == "unitaire":
+        if "plage" in propre and "valeurs" in propre:
+            raise ValueError("plage OU valeurs, pas les deux")
+        if "plage" in propre:
+            a = propre["plage"]
+            if len(a) != 2 or not all(isinstance(x, int) for x in a) or a[0] > a[1] or a[1] - a[0] > 1000:
+                raise ValueError("plage : deux entiers [a, b] avec a ≤ b (1001 valeurs au plus)")
+        if ("attendus" in propre) == ("attendu_py" in propre):
+            raise ValueError("attendus OU attendu_py (expression Python en v), un des deux")
+        if "attendus" in propre and len(propre["attendus"]) != len(_valeurs(propre)):
+            raise ValueError(f"attendus : {len(_valeurs(propre))} valeur(s) attendue(s), "
+                             f"{len(propre['attendus'])} donnée(s)")
+        if "{v}" not in propre["expression"] and ("plage" in propre or "valeurs" in propre):
+            raise ValueError("expression : utiliser {v} pour la valeur testée")
+    return propre
 
 
 def lister_sujets(racine: Path) -> list[Sujet]:
@@ -226,21 +368,21 @@ def _portee(ctx: Contexte, portee: str | None) -> str | None:
 def test_statique(ctx: Contexte, t: dict) -> Test:
     texte = _portee(ctx, t.get("portee"))
     if texte is None:
-        return Test(t["nom"], False, f"{t['portee'].split(':', 1)[1]} absente", "statique")
+        return Test(t["nom"], False, f"{t['portee'].split(':', 1)[1]} absente", "statique", decl=True)
     trouve = re.search(t["motif"], texte, re.I | re.S) is not None
     attendu = t.get("attendu", True)
     return Test(t["nom"], trouve == attendu,
                 "" if trouve == attendu else t.get("si_echec", "motif absent" if attendu else "motif présent"),
-                "statique")
+                "statique", decl=True)
 
 
 def test_execution(ctx: Contexte, t: dict) -> Test:
     if not ctx.compile_ok:
-        return Test(t["nom"], False, "non compilé", "execution")
+        return Test(t["nom"], False, "non compilé", "execution", decl=True)
     entree = t.get("entree", [])
     out, statut = ctx.executer(entree if isinstance(entree, list) else str(entree))
     if statut != "ok":
-        return Test(t["nom"], False, f"{statut} ; sortie : {out[-200:]!r}", "execution")
+        return Test(t["nom"], False, f"{statut} ; sortie : {out[-200:]!r}", "execution", decl=True)
     attendus = t.get("attendus", [])
     if "regex" in t:
         attendus = attendus + [f"re:{t['regex']}"]
@@ -250,7 +392,7 @@ def test_execution(ctx: Contexte, t: dict) -> Test:
         ok, detail = False, f"présent alors qu'interdit : {absents}"
     if not ok:
         detail += f" ; attendu {attendus} ; sortie : {out[-250:]!r}"
-    return Test(t["nom"], ok, detail, "execution")
+    return Test(t["nom"], ok, detail, "execution", decl=True)
 
 
 def _valeurs(t: dict) -> list:
@@ -276,15 +418,15 @@ def test_unitaire(ctx: Contexte, t: dict) -> Test:
     une ligne `writeln(expression)` par valeur, comparée à la valeur attendue."""
     fct = t.get("fonction")
     if fct and ctx.fonction(fct) is None:
-        return Test(t["nom"], False, f"fonction {fct} absente ou mal nommée", "unitaire")
+        return Test(t["nom"], False, f"fonction {fct} absente ou mal nommée", "unitaire", decl=True)
     valeurs = _valeurs(t)
     exprs = [t["expression"].replace("{v}", str(v)) for v in valeurs]
     instr = "".join(f"  writeln({e});\n" for e in exprs)
     out, statut, err = ctx.harnais(t.get("preambule", "") + "\n" + instr)
     if err:
-        return Test(t["nom"], False, f"harnais non compilable : {err}", "unitaire")
+        return Test(t["nom"], False, f"harnais non compilable : {err}", "unitaire", decl=True)
     if statut != "ok":
-        return Test(t["nom"], False, f"{statut}", "unitaire")
+        return Test(t["nom"], False, f"{statut}", "unitaire", decl=True)
     lignes = [l.strip() for l in out.splitlines() if l.strip()]
     faux = []
     for i, (v, e) in enumerate(zip(valeurs, exprs)):
@@ -294,7 +436,7 @@ def test_unitaire(ctx: Contexte, t: dict) -> Test:
             faux.append(f"{e} = {obt} (attendu {_format(att)})")
     ok = not faux
     return Test(t["nom"], ok, "" if ok else f"{len(faux)}/{len(valeurs)} faux : " + " ; ".join(faux[:3]),
-                "unitaire")
+                "unitaire", decl=True)
 
 
 def _format(x) -> str:
@@ -342,7 +484,7 @@ def evaluer_source(sujet: Sujet, exo_id: str | None, src: str, nom_fichier: str)
         if comp.ok:
             tests += [test_execution(ctx, t) for t in exo.execution]
         elif exo.execution:
-            tests.append(Test("tests d'exécution", False, "non compilé", "execution"))
+            tests.append(Test(PLACEHOLDER_EXEC, False, "non compilé", "execution", decl=True))
         tests += [test_unitaire(ctx, t) for t in exo.unitaire]
         mod = sujet.module_tests()
         f = getattr(mod, f"tests_{exo.id}", None) if mod else None
@@ -353,3 +495,18 @@ def evaluer_source(sujet: Sujet, exo_id: str | None, src: str, nom_fichier: str)
                 tests.append(Test(f"tests_{exo.id} (Python)", False, f"erreur du test : {e!r}", "autre"))
         res.tests = tests
     return res
+
+
+def evaluer_tests(sujet: Sujet, exo_id: str, src: str, a_lancer: list[tuple[str, dict]]) -> list[Test]:
+    """Lance seulement les tests déclaratifs donnés ((type, définition)) sur une source ; la compilation
+    n'est refaite que si un test d'exécution en a besoin."""
+    exo = sujet.exercice(exo_id)
+    with tempfile.TemporaryDirectory(prefix="tpnote_") as tmp:
+        tmp = Path(tmp)
+        exe = None
+        if any(ty == "execution" for ty, _ in a_lancer):
+            comp = pascal.compiler(src, tmp)
+            exe = comp.executable if comp.ok else None
+        ctx = Contexte(src, exo, tmp, exe, sujet.timeout)
+        fn = {"statique": test_statique, "execution": test_execution, "unitaire": test_unitaire}
+        return [fn[ty](ctx, t) for ty, t in a_lancer]

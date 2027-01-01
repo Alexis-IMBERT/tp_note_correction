@@ -174,3 +174,81 @@ def test_depot_sans_sujet(tmp_path):
     al = at.etudiant(ligne(t, "MARTIN")["id"])
     assert len(al["fichiers"]) == 2                                       # ni .o ni exécutable
     assert "à 12" in next(f for f in al["fichiers"] if f["exo"] == "exo1")["source"]
+
+    # test ajouté après coup sur un sujet sans tests : le rattachement par élimination est conservé
+    r = at.modifier_test(sid, "exo1", "execution", test={"nom": "5! = 120", "entree": ["5"], "attendus": [120]})
+    assert r["fichiers"] == 3 and r["reussis"] == 3                       # même Bob (fonction renommée)
+    bob = ligne(at.tableau_groupe(sid, "B"), "DURAND")
+    assert "exam.pas : rattaché à exo1 par élimination" in bob["remarques_auto"]
+
+
+def _resultats(at, sujet):
+    return {(l["id"], f["chemin"]): f["tests"]
+            for g in at.groupes(sujet) for l in at.tableau_groupe(sujet, g["nom"])["etudiants"]
+            for e in [at.etudiant(l["id"])] for f in e["fichiers"]}
+
+
+def test_tests_ajustables(groupe, tmp_path):
+    at = groupe
+    at.importer_groupe("demo", "I", faux_depot(tmp_path / "bis"))       # 2e groupe, même sujet
+    at.corriger_groupe("demo", "I")
+    toml = (at.sujet("demo").dossier / "sujet.toml").read_bytes()
+    alice = ligne(at.tableau_groupe("demo", "C"), "MARTIN")
+    at.evaluer(alice["id"], "exo1", qualite=6, commentaire="boucle claire")
+    at.maj_etudiant(alice["id"], remarques="rendu en retard")
+    avant = _resultats(at, "demo")
+    n_exo1 = {k: len(v) for k, v in avant.items()}
+
+    # ajout : relancé sur les fichiers exo1 des deux groupes
+    r = at.modifier_test("demo", "exo1", "execution", test={"nom": "n=3", "entree": ["3"], "attendus": [6]})
+    assert r["copies"] == 8 and r["fichiers"] == 4 and r["reussis"] == 2      # Alice x2 ; Bob ne compile pas
+    apres = _resultats(at, "demo")
+    for k, v in apres.items():
+        nouveau = [t for t in v if t["nom"] == "n=3"]
+        if "fact" in k[1] or k[1].endswith("ex1.pas"):
+            assert len(nouveau) == (1 if "fact" in k[1] else 0)               # Bob : « tests d'exécution » seul
+            ancien = [t for t in avant[k]]
+            assert [t for t in v if t["nom"] != "n=3"] == ancien                # rien d'autre n'a bougé
+        else:
+            assert v == avant[k]
+    assert (at.sujet("demo").dossier / "sujet.toml").read_bytes() == toml    # sujet.toml jamais réécrit
+    a = at.etudiant(alice["id"])
+    assert a["exos"]["exo1"]["qualite"] == 6 and a["exos"]["exo1"]["commentaire"] == "boucle claire"
+    assert a["remarques"] == "rendu en retard"
+
+    # modification (avec renommage) puis suppression
+    defs = at.tests_sujet("demo")["exercices"][0]
+    i = [t["nom"] for t in defs["execution"]].index("n=3")
+    at.modifier_test("demo", "exo1", "execution", i, {"nom": "n=3 faux", "entree": ["3"], "attendus": [7]})
+    v = _resultats(at, "demo")
+    assert all(t["nom"] != "n=3" for l in v.values() for t in l)
+    assert [t["ok"] for l in v.values() for t in l if t["nom"] == "n=3 faux"] == [False, False]
+    at.modifier_test("demo", "exo1", "execution", i, {"nom": "n=3 faux", "entree": ["3"], "attendus": [8]})  # même nom
+    v = _resultats(at, "demo")
+    # l'incrémental donne exactement ce que donnerait une correction complète
+    for g in ("C", "I"):
+        at.corriger_groupe("demo", g)
+    assert _resultats(at, "demo") == v
+    at.modifier_test("demo", "exo1", "execution", i, None)
+    assert {k: len(l) for k, l in _resultats(at, "demo").items()} == n_exo1
+    assert at.etudiant(alice["id"])["exos"]["exo1"]["commentaire"] == "boucle claire"
+
+    # la CLI relit les mêmes tests (tests.toml)
+    from tpnote.sujet import charger_sujet
+    assert "n=3 faux" not in [t["nom"] for t in charger_sujet(at.sujet("demo").dossier).exercices[0].execution]
+    assert "execution" in at.sujet("demo").exercices[0].ajustes
+
+
+@pytest.mark.parametrize("type_,test,message", [
+    ("execution", {"nom": "n=5", "entree": ["5"], "attendus": [1]}, "existe déjà"),
+    ("statique", {"nom": "x", "motif": "("}, "régulière invalide"),
+    ("unitaire", {"nom": "u", "expression": "fact({v})", "plage": [0, 2], "attendus": [1, 1]}, "3 valeur"),
+    ("unitaire", {"nom": "u", "expression": "fact(3)"}, "attendus OU attendu_py"),
+    ("execution", {"nom": "vide", "entree": ["1"]}, "au moins une valeur"),
+    ("statique", {"nom": "p", "motif": "x", "portee": "ailleurs"}, "portee"),
+    ("autre", {"nom": "z"}, "type de test inconnu"),
+])
+def test_tests_ajustables_refus(atelier, type_, test, message):
+    with pytest.raises(ValueError, match=message):
+        atelier.modifier_test("demo", "exo1", type_, test=test)
+    assert not (atelier.sujet("demo").dossier / "tests.toml").exists()

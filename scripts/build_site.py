@@ -31,7 +31,7 @@ def main() -> None:
     # page : l'interface de `tpnote web`, branchée sur Python dans le navigateur
     info = json.dumps({"version": a.version, "canal": a.canal}, ensure_ascii=False)
     html = (RACINE / "tpnote" / "static" / "index.html").read_text(encoding="utf-8")
-    html = html.replace("</head>", f'<link rel="stylesheet" href="site.css">\n'
+    html = html.replace("</head>", f'<link rel="icon" href="data:,">\n<link rel="stylesheet" href="site.css">\n'
                                    f"<script>window.TPNOTE_NAVIGATEUR = true; window.TPNOTE_INFO = {info};</script>\n</head>", 1)
     html = html.replace("</body>", '<script type="module" src="app.js"></script>\n</body>', 1)
     (out / "index.html").write_text(html, encoding="utf-8")

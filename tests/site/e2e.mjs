@@ -32,7 +32,7 @@ try {
   page.on("console", m => { if (m.type() === "error") console.log("[console]", m.text()); });
   page.on("pageerror", e => console.log("[page]", e.message));
   await page.goto(url);
-  verifier(await page.$("#acOuvrir") !== null, "accueil : bouton « Ouvrir un dossier » (navigateur compatible)");
+  verifier(await page.waitForSelector("#acOuvrir", { timeout: 15000 }).then(() => true, () => false), "accueil : bouton « Ouvrir un dossier » (navigateur compatible)");
 
   const depot = {
     "Alice MARTIN_1_assignsubmission_file/exo1.pas": FAC,

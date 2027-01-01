@@ -63,7 +63,7 @@ window.tpnoteApi = async (url, corps) => {
   const u = new URL(url, location.href), chemin = u.pathname.replace(/^.*(\/api\/)/, "$1");
   const q = Object.fromEntries(u.searchParams);
   if (chemin === "/api/tache") return taches.get(q.id);
-  if (chemin === "/api/groupe/corriger") {
+  if (chemin === "/api/groupe/corriger" || chemin === "/api/sujet/test") {      // longues : suivies comme des tâches
     const tid = "t" + Date.now();
     const etat = { id: tid, fait: 0, total: 0, courant: "", fini: false, erreur: null, resultat: null };
     taches.set(tid, etat);

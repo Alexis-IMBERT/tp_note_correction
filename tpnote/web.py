@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .api import router
+from .api import modifier_test, router
 from .service import Atelier
 
 STATIQUE = Path(__file__).parent / "static"
@@ -107,6 +107,10 @@ def creer_gestionnaire(at: Atelier):
                 ids = d.get("etudiants")
                 tid = taches.lancer(f"correction {d['sujet']}/{d['groupe']}",
                                     lambda prog: at.corriger_groupe(d["sujet"], d["groupe"], ids, prog))
+                return {"tache": tid}
+            if m == "POST" and chemin == "/api/sujet/test":
+                d = self._corps()
+                tid = taches.lancer(f"test {d['sujet']}/{d['exo']}", lambda prog: modifier_test(at, d, prog))
                 return {"tache": tid}
             return router(at, m, chemin, q, self._corps() if m == "POST" else {})
 

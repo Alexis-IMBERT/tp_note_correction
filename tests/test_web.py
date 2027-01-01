@@ -56,6 +56,18 @@ def test_parcours_complet(url):
     assert d["exos"]["exo1"]["note"] == 10 and d["fichiers"][0]["source"].startswith("program")
     csv = urllib.request.urlopen(url + "/api/export.csv?sujet=demo&groupe=C").read().decode("utf-8-sig")
     assert csv.startswith("nom;prenom;")
+    # test ajouté depuis l'interface : tâche de fond, relancé sur les copies, note manuelle conservée
+    code, r = post(url + "/api/sujet/test", {"sujet": "demo", "exo": "exo1", "type": "statique",
+                                              "test": {"nom": "writeln", "motif": r"\bwriteln\b"}})
+    for _ in range(100):
+        t = get(url + f"/api/tache?id={r['tache']}")
+        if t["fini"]:
+            break
+        time.sleep(0.1)
+    assert t["erreur"] is None and t["resultat"]["fichiers"] == 2
+    assert get(url + "/api/sujet/tests?sujet=demo")["exercices"][0]["ajustes"] == ["statique"]
+    d = get(url + f"/api/etudiant?id={alice['id']}")
+    assert d["exos"]["exo1"]["note"] == 10 and d["exos"]["exo1"]["tests_total"] == 8
 
 
 def test_hote_refuse(url):

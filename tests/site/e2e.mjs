@@ -106,10 +106,17 @@ try {
     const tab = await tpnoteApi("/api/groupe?sujet=demo&groupe=C");
     const al = tab.etudiants.find(l => l.nom === "MARTIN");
     await tpnoteApi("/api/etudiant", { id: al.id, penalite: 0.5 });
-    return { externe: v.externe, exo1: al.exos.exo1 };
+    // copie modifiée dans depots/ (par la CLI ou à la main) : détectée aussi
+    await new Promise(r => setTimeout(r, 1100));
+    const dep = await (await (await (await at.getDirectoryHandle("depots")).getDirectoryHandle("demo")).getDirectoryHandle("C"))
+      .getDirectoryHandle("Alice MARTIN_1_assignsubmission_file");
+    const w2 = await (await dep.getFileHandle("exo1.pas")).createWritable(); await w2.write("program vide; begin end."); await w2.close();
+    const v2 = await tpnoteTest.envoyer({ type: "verifier" });
+    return { externe: v.externe, exo1: al.exos.exo1, externeDepots: v2.externe };
   }, db);
   verifier(apres.externe && apres.exo1.qualite === 7 && apres.exo1.commentaire === "vu par la CLI" && apres.exo1.auteur === "llm",
            "le site recharge une modification faite par la CLI");
+  verifier(apres.externeDepots, "le site détecte une copie modifiée dans depots/");
 } finally {
   await navigateur.close(); srv.close();
 }

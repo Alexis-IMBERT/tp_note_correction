@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tpnote — TP notés</title>
+<style>
+:root {
+  --fond: #f6f7f9; --carte: #fff; --texte: #1d2433; --doux: #5f6b7a; --bord: #dde2e8;
+  --accent: #2557d6; --ok: #1f8a4c; --ko: #c62f2f; --attention: #b7791f; --llm: #7a4fd0;
+  --ok-fond: #e6f4ec; --ko-fond: #fbe9e9; --att-fond: #fdf3e1; --llm-fond: #f1ebfb; --sel: #eaf0ff;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fond: #14171c; --carte: #1c2027; --texte: #e4e8ee; --doux: #9aa5b4; --bord: #2e343e;
+    --accent: #7aa2ff; --ok: #4cc382; --ko: #ff7b7b; --attention: #e3b35a; --llm: #b393ff;
+    --ok-fond: #183326; --ko-fond: #3a1f22; --att-fond: #3a2f19; --llm-fond: #2a2240; --sel: #22304d; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--fond); color: var(--texte); }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--carte); border-bottom: 1px solid var(--bord); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0 8px 0 0; }
+select, input, textarea, button { font: inherit; color: inherit; }
+select, input[type=text], input[type=number], textarea { background: var(--carte); border: 1px solid var(--bord); border-radius: 6px; padding: 5px 8px; }
+button { background: var(--carte); border: 1px solid var(--bord); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primaire { background: var(--accent); color: #fff; border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+.espace { flex: 1; }
+main { display: grid; grid-template-columns: minmax(0, 1fr); }
+main.detail-ouvert { grid-template-columns: minmax(0, 1fr) minmax(480px, 46%); }
+#liste { padding: 12px 16px; overflow: auto; height: calc(100vh - 54px); }
+#detail { border-left: 1px solid var(--bord); background: var(--carte); height: calc(100vh - 54px); overflow: auto; display: none; }
+main.detail-ouvert #detail { display: block; }
+.stats { display: flex; gap: 18px; flex-wrap: wrap; color: var(--doux); margin-bottom: 10px; align-items: center; }
+.stats b { color: var(--texte); }
+.filtres { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+table { border-collapse: collapse; width: 100%; background: var(--carte); border: 1px solid var(--bord); border-radius: 8px; overflow: hidden; }
+th, td { padding: 6px 8px; border-bottom: 1px solid var(--bord); text-align: left; vertical-align: top; }
+th { font-size: 12px; color: var(--doux); font-weight: 600; background: var(--fond); position: sticky; top: 0; }
+th.exo { text-align: center; border-left: 1px solid var(--bord); }
+td.exo { border-left: 1px solid var(--bord); }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--sel); }
+tbody tr.actif { background: var(--sel); box-shadow: inset 3px 0 0 var(--accent); }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.b-ok { background: var(--ok-fond); color: var(--ok); }
+.b-ko { background: var(--ko-fond); color: var(--ko); }
+.b-att { background: var(--att-fond); color: var(--attention); }
+.b-llm { background: var(--llm-fond); color: var(--llm); }
+.b-neutre { background: var(--fond); color: var(--doux); border: 1px solid var(--bord); }
+.barre { display: inline-block; width: 54px; height: 6px; background: var(--ko-fond); border-radius: 3px; vertical-align: middle; overflow: hidden; margin-right: 4px; }
+.barre > i { display: block; height: 100%; background: var(--ok); }
+.comm { color: var(--doux); font-size: 12px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rem { color: var(--attention); font-size: 12px; max-width: 220px; }
+.note { font-weight: 700; font-size: 15px; }
+.partielle { color: var(--doux); font-weight: 400; }
+.vide { padding: 40px; text-align: center; color: var(--doux); }
+/* détail */
+.d-tete { padding: 12px 16px; border-bottom: 1px solid var(--bord); display: flex; gap: 10px; align-items: center; position: sticky; top: 0; background: var(--carte); z-index: 2; flex-wrap: wrap; }
+.d-tete h2 { margin: 0; font-size: 16px; }
+.onglets { display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--bord); }
+.onglets button { border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 12px; background: none; }
+.onglets button.on { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; }
+.section { padding: 12px 16px; border-bottom: 1px solid var(--bord); }
+.section h3 { font-size: 13px; margin: 0 0 8px; color: var(--doux); text-transform: uppercase; letter-spacing: .03em; }
+.tests { list-style: none; margin: 0; padding: 0; }
+.tests li { padding: 3px 0; display: flex; gap: 8px; align-items: baseline; }
+.tests .det { color: var(--doux); font-size: 12px; font-family: var(--mono); word-break: break-word; }
+.form { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; }
+.form textarea { width: 100%; min-height: 84px; resize: vertical; }
+.form input[type=number] { width: 90px; }
+pre.journal { background: var(--fond); padding: 8px; border-radius: 6px; font: 12px/1.4 var(--mono); white-space: pre-wrap; margin: 0; color: var(--ko); }
+.code { font: 12.5px/1.5 var(--mono); background: var(--fond); border-radius: 6px; overflow: auto; }
+.code table { border: none; border-radius: 0; background: transparent; }
+.code td { border: none; padding: 0 8px; white-space: pre; }
+.code td.ln { color: var(--doux); text-align: right; user-select: none; width: 1%; border-right: 1px solid var(--bord); }
+.code tr.ecart td.ln { color: var(--attention); background: var(--att-fond); }
+.code tr { cursor: default; } .code tr:hover { background: transparent; }
+.kw { color: var(--accent); font-weight: 600; } .cm { color: var(--ok); font-style: italic; } .st { color: var(--attention); } .nb { color: var(--llm); }
+.petit { font-size: 12px; color: var(--doux); }
+.ligne { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+dialog { border: 1px solid var(--bord); border-radius: 10px; background: var(--carte); color: var(--texte); min-width: 420px; }
+dialog::backdrop { background: rgba(0,0,0,.35); }
+dialog label { display: block; margin: 8px 0 3px; font-size: 13px; color: var(--doux); }
+dialog input { width: 100%; }
+.toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--texte); color: var(--carte); padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
+.toast.on { opacity: .95; }
+kbd { font: 11px var(--mono); border: 1px solid var(--bord); border-radius: 3px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TP notés</h1>
+  <label>Sujet <select id="selSujet"></select></label>
+  <label>Groupe <select id="selGroupe"></select></label>
+  <button id="btCorriger" title="Compiler et tester toutes les copies du groupe">▶ Compiler et tester</button>
+  <span id="progression" class="petit"></span>
+  <span class="espace"></span>
+  <button id="btImporter">+ Importer un groupe</button>
+  <button id="btExporter">Exporter CSV</button>
+  <button id="btSujets">Sujets…</button>
+</header>
+<main id="main">
+  <section id="liste"><div class="vide">Chargement…</div></section>
+  <aside id="detail"></aside>
+</main>
+
+<dialog id="dlgImport">
+  <form method="dialog">
+    <h3>Importer un groupe</h3>
+    <label>Sujet</label><select id="impSujet"></select>
+    <label>Nom du groupe (ex. C, I)</label><input type="text" id="impGroupe" required>
+    <label>Chemin du dépôt Moodle (dossier décompressé ou .zip)</label>
+    <input type="text" id="impChemin" placeholder="/Users/…/STPI - I1-Dépôt groupe C" required>
+    <div id="impNav" class="ligne" hidden>
+      <button type="button" id="impDossier">Choisir le dossier…</button>
+      <button type="button" id="impZip">ou un .zip…</button>
+      <span id="impChoix" class="petit">aucun choix</span>
+    </div>
+    <p class="petit">Un sous-dossier par étudiant (« Prénom NOM_123_assignsubmission_file »). Les copies sont copiées dans le dossier de travail.</p>
+    <div class="ligne"><span class="espace"></span><button value="annuler">Annuler</button><button class="primaire" id="impOk" value="ok">Importer et corriger</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgSujets">
+  <form method="dialog">
+    <h3>Sujets</h3>
+    <div id="listeSujets"></div>
+    <h4>Nouveau sujet</h4>
+    <div class="ligne">
+      <input type="text" id="nsId" placeholder="identifiant (ex. paques-2027)">
+      <input type="text" id="nsTitre" placeholder="titre">
+      <input type="number" id="nsExos" value="2" min="1" max="9" style="width:60px">
+      <button id="nsOk" type="button">Créer</button>
+    </div>
+    <p class="petit">Crée <code>sujets/&lt;id&gt;/sujet.toml</code>, <code>tests.py</code> et <code>solutions/</code> à compléter, puis « Vérifier » lance les tests sur les solutions.</p>
+    <pre id="verifSortie" class="journal" style="display:none;color:inherit"></pre>
+    <div class="ligne"><span class="espace"></span><button value="fermer">Fermer</button></div>
+  </form>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = x => x === null || x === undefined ? "—" : String(Math.round(x * 100) / 100).replace(".", ",");
+const num = v => { if (v === "" || v === null) return null; const x = parseFloat(String(v).replace(",", ".")); if (isNaN(x)) throw new Error("nombre invalide : " + v); return x; };
+let etat = { sujets: [], sujet: null, groupe: null, tableau: null, selection: null, onglet: null, filtre: "", vue: "tous" };
+
+async function api(chemin, corps) {
+  if (window.tpnoteApi) return window.tpnoteApi(chemin, corps);      // site statique : Python dans le navigateur
+  const r = await fetch(chemin, corps === undefined ? {} : { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(corps) });
+  const d = await r.json();
+  if (!r.ok || d.erreur) throw new Error(d.erreur || r.statusText);
+  return d;
+}
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), 2600); }
+function erreur(e) { console.error(e); toast("Erreur : " + e.message); }
+
+// ------------------------------------------------------------------ chargement
+async function chargerSujets(garder = true) {
+  etat.sujets = await api("/api/sujets");
+  const s = $("#selSujet"), i = $("#impSujet");
+  s.innerHTML = i.innerHTML = etat.sujets.map(x => `<option value="${esc(x.id)}">${esc(x.titre)}</option>`).join("");
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (!garder || !etat.sujet) { etat.sujet = h.get("sujet") || (etat.sujets[0] || {}).id || null; if (h.get("etudiant")) etat.selection = +h.get("etudiant"); }
+  if (etat.sujet) s.value = etat.sujet;
+  remplirGroupes(h.get("groupe"));
+}
+function remplirGroupes(voulu) {
+  const sj = etat.sujets.find(x => x.id === etat.sujet);
+  const gs = sj ? sj.groupes : [];
+  $("#selGroupe").innerHTML = gs.map(g => `<option>${esc(g.nom)}</option>`).join("");
+  etat.groupe = gs.find(g => g.nom === (voulu || etat.groupe)) ? (voulu || etat.groupe) : (gs[0] || {}).nom || null;
+  if (etat.groupe) $("#selGroupe").value = etat.groupe;
+  chargerGroupe();
+}
+function majHash() {
+  const p = { sujet: etat.sujet || "", groupe: etat.groupe || "" };
+  if (etat.selection) p.etudiant = etat.selection;
+  history.replaceState(null, "", "#" + new URLSearchParams(p));
+}
+async function chargerGroupe() {
+  majHash();
+  if (!etat.sujets.length) { $("#liste").innerHTML = `<div class="vide">Aucun sujet. Créez-en un avec « Sujets… » ou <code>tpnote sujet nouveau</code>.</div>`; return; }
+  if (!etat.groupe) { $("#liste").innerHTML = `<div class="vide">Aucun groupe importé pour ce sujet. « + Importer un groupe ».</div>`; return; }
+  etat.tableau = await api(`/api/groupe?sujet=${encodeURIComponent(etat.sujet)}&groupe=${encodeURIComponent(etat.groupe)}`);
+  dessinerTableau();
+  if (etat.selection) ouvrirDetail(etat.selection, false);
+}
+
+// ------------------------------------------------------------------ tableau
+function caseExo(v) {
+  if (!v.fichier) return `<span class="badge b-neutre">absent</span>`;
+  const p = v.tests_total ? v.tests_ok / v.tests_total : 0;
+  const comp = v.compile ? `<span class="badge b-ok">compile</span>` : `<span class="badge b-ko">ne compile pas</span>`;
+  const tests = v.tests_total ? `<span class="barre"><i style="width:${p*100}%"></i></span><span class="petit">${v.tests_ok}/${v.tests_total}</span>` : "";
+  const auteur = v.qualite === null ? `<span class="badge b-att">à évaluer</span>` :
+    v.valide ? "" : v.auteur === "llm" ? `<span class="badge b-llm">LLM</span>` : `<span class="badge b-att">non validé</span>`;
+  return `<div class="ligne">${comp} ${tests}</div>
+    <div class="ligne"><span class="num">${fmt(v.compilation)}${v.compilation_auto ? "" : "✎"} + ${fmt(v.qualite)} = <b>${fmt(v.note)}</b>/${fmt(v.max)}</span> ${auteur}</div>
+    ${v.commentaire ? `<div class="comm" title="${esc(v.commentaire)}">${esc(v.commentaire)}</div>` : ""}`;
+}
+function visible(l) {
+  const f = etat.filtre.toLowerCase();
+  if (f && !l.nom_complet.toLowerCase().includes(f)) return false;
+  const ex = Object.values(l.exos);
+  if (etat.vue === "evaluer") return ex.some(v => v.fichier && v.qualite === null);
+  if (etat.vue === "valider") return ex.some(v => v.fichier && v.qualite !== null && !v.valide);
+  if (etat.vue === "ko") return ex.some(v => v.fichier && !v.compile);
+  return true;
+}
+function dessinerTableau() {
+  const t = etat.tableau, exos = t.sujet.exercices, s = t.stats;
+  const n = t.etudiants.length, aEval = t.etudiants.filter(l => Object.values(l.exos).some(v => v.fichier && v.qualite === null)).length;
+  const nonVal = t.etudiants.filter(l => Object.values(l.exos).some(v => v.fichier && v.qualite !== null && !v.valide)).length;
+  const lignes = t.etudiants.filter(visible);
+  $("#liste").innerHTML = `
+    <div class="stats">
+      <span><b>${n}</b> étudiants</span>
+      <span><b>${aEval}</b> à évaluer</span><span><b>${nonVal}</b> à valider</span>
+      ${s.n ? `<span>notes complètes <b>${s.n}</b> : moyenne <b>${fmt(s.moyenne)}</b> · médiane <b>${fmt(s.mediane)}</b> · σ ${fmt(s.ecart_type)} · min ${fmt(s.min)} · max ${fmt(s.max)} /${fmt(t.sujet.note_max)}</span>` : ""}
+      <span class="petit">${t.groupe.corrige_le ? "corrigé le " + esc(t.groupe.corrige_le.replace("T", " ")) : "pas encore corrigé"}</span>
+    </div>
+    <div class="filtres">
+      <input type="text" id="filtre" placeholder="Rechercher un nom…" value="${esc(etat.filtre)}">
+      ${[["tous","Tous"],["evaluer","À évaluer"],["valider","À valider"],["ko","Ne compile pas"]].map(([k,l]) =>
+        `<button class="${etat.vue===k?"primaire":""}" data-vue="${k}">${l}</button>`).join("")}
+      <span class="petit">Navigation : <kbd>j</kbd>/<kbd>k</kbd> étudiant suivant/précédent, <kbd>Échap</kbd> fermer</span>
+    </div>
+    <table><thead><tr><th>Étudiant</th>${exos.map(e => `<th class="exo">${esc(e.id)} — ${esc(e.titre)} <span class="petit">/${fmt(e.compilation + e.qualite)}</span></th>`).join("")}
+      <th class="num">Pén.</th><th class="num">Note</th><th>Remarques</th></tr></thead>
+    <tbody>${lignes.map(l => `<tr data-id="${l.id}" class="${l.id===etat.selection?"actif":""}">
+      <td><b>${esc(l.nom)}</b> ${esc(l.prenom)}</td>
+      ${exos.map(e => `<td class="exo">${caseExo(l.exos[e.id])}</td>`).join("")}
+      <td class="num">${l.penalite ? "−" + fmt(l.penalite) : ""}</td>
+      <td class="num note">${l.note !== null ? fmt(l.note) : `<span class="partielle" title="note partielle : qualité non évaluée">(${fmt(l.note_partielle)})</span>`}</td>
+      <td><div class="rem">${esc([l.remarques, l.remarques_auto].filter(Boolean).join(" | "))}</div></td></tr>`).join("")}
+    </tbody></table>
+    ${lignes.length ? "" : `<div class="vide">Aucun étudiant pour ce filtre.</div>`}`;
+  const f = $("#filtre");
+  f.oninput = () => { etat.filtre = f.value; const p = f.selectionStart; dessinerTableau(); const g = $("#filtre"); g.focus(); g.setSelectionRange(p, p); };
+  document.querySelectorAll("[data-vue]").forEach(b => b.onclick = () => { etat.vue = b.dataset.vue; dessinerTableau(); });
+  document.querySelectorAll("tbody tr[data-id]").forEach(tr => tr.onclick = () => ouvrirDetail(+tr.dataset.id));
+}
+
+// ------------------------------------------------------------------ coloration Pascal
+const MOTS = new Set("and array begin case const div do downto else end for function if in mod not of or procedure program record repeat string then to type until var while with integer real boolean char true false readln writeln read write uses exit break continue".split(" "));
+function colorer(src) {
+  const re = /(\{[\s\S]*?\}|\(\*[\s\S]*?\*\)|\/\/[^\n]*)|('(?:[^'\n]|'')*'?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)|([\s\S])/g;
+  const lignes = [[]]; let m;
+  const pousser = (txt, cls) => txt.split("\n").forEach((morceau, i) => { if (i) lignes.push([]); if (morceau) lignes[lignes.length-1].push(cls ? `<span class="${cls}">${esc(morceau)}</span>` : esc(morceau)); });
+  while ((m = re.exec(src))) {
+    if (m[1]) pousser(m[1], "cm"); else if (m[2]) pousser(m[2], "st"); else if (m[3]) pousser(m[3], "nb");
+    else if (m[4]) pousser(m[4], MOTS.has(m[4].toLowerCase()) ? "kw" : ""); else pousser(m[5], "");
+  }
+  return lignes.map(l => l.join(""));
+}
+
+// ------------------------------------------------------------------ détail
+async function ouvrirDetail(id, defiler = true) {
+  etat.selection = id; majHash();
+  document.querySelectorAll("tbody tr").forEach(tr => tr.classList.toggle("actif", +tr.dataset.id === id));
+  try { etat.etudiant = await api(`/api/etudiant?id=${id}`); } catch (e) { return erreur(e); }
+  $("#main").classList.add("detail-ouvert");
+  const exos = Object.keys(etat.etudiant.exos);
+  if (!exos.includes(etat.onglet)) etat.onglet = exos[0];
+  dessinerDetail();
+  if (defiler) { const tr = document.querySelector(`tbody tr[data-id="${id}"]`); tr && tr.scrollIntoView({ block: "nearest" }); }
+}
+function dessinerDetail() {
+  const d = etat.etudiant, exo = etat.onglet, v = d.exos[exo], b = d.bareme[exo];
+  const fs = d.fichiers.filter(f => f.exo === exo), f = fs.find(x => x.retenu);
+  const autres = d.fichiers.filter(x => !x.retenu);
+  const q = f ? f.qualite : null;
+  const ecarts = new Set(q ? q.indentation_ecarts.map(e => e[0]) : []);
+  const titreEcart = new Map(q ? q.indentation_ecarts.map(e => [e[0], `retrait attendu ${e[1]}, obtenu ${e[2]}`]) : []);
+  $("#detail").innerHTML = `
+    <div class="d-tete"><h2>${esc(d.prenom)} ${esc(d.nom)}</h2>
+      <span class="note">${d.note !== null ? fmt(d.note) : `<span class="partielle">(${fmt(d.note_partielle)})</span>`} / ${fmt(d.note_max)}</span>
+      <span class="espace"></span>
+      <button id="btRecorriger" title="Recompiler et retester cet étudiant">↻ Retester</button>
+      <button id="btFermer" title="Fermer (Échap)">✕</button></div>
+    <div class="onglets">${Object.keys(d.exos).map(e => `<button data-onglet="${e}" class="${e===exo?"on":""}">${esc(e)} — ${esc(d.bareme[e].titre)}</button>`).join("")}
+      <button data-onglet="_etudiant" class="${exo==="_etudiant"?"on":""}">Étudiant</button></div>
+    ${exo === "_etudiant" ? "" : `
+    <div class="section"><h3>Évaluation</h3>
+      <div class="form">
+        <label>Compilation</label>
+        <div class="ligne"><input type="number" step="0.25" min="0" max="${b.compilation}" id="fComp" value="${v.compilation ?? ""}"> / ${fmt(b.compilation)}
+          ${v.compilation_auto ? `<span class="petit">automatique</span>` : `<button type="button" id="fCompAuto" class="petit">revenir à l'automatique</button>`}
+          <span class="petit">(partiel si ne compile pas : 1,5 trivial · 1 simple · 0,5 structure · 0)</span></div>
+        <label>Qualité</label>
+        <div class="ligne"><input type="number" step="0.25" min="0" max="${b.qualite}" id="fQual" value="${v.qualite ?? ""}"> / ${fmt(b.qualite)}
+          ${v.auteur === "llm" ? `<span class="badge b-llm">proposé par LLM</span>` : v.auteur ? `<span class="petit">par ${esc(v.auteur)}</span>` : ""}
+          ${v.valide ? `<span class="badge b-ok">validé</span>` : ""}</div>
+        <label>Commentaire</label><textarea id="fComm">${esc(v.commentaire)}</textarea>
+        <span></span><div class="ligne">
+          <button class="primaire" id="fValider" title="Enregistrer et valider (Ctrl+Entrée)">Enregistrer et valider</button>
+          <button id="fEnregistrer">Enregistrer sans valider</button>
+          <span class="petit">= ${fmt(v.note)} / ${fmt(v.max)}</span></div>
+      </div>
+      ${b.consignes_qualite ? `<details style="margin-top:8px"><summary class="petit">Grille qualité</summary><pre class="petit" style="white-space:pre-wrap">${esc(b.consignes_qualite)}</pre></details>` : ""}
+    </div>
+    <div class="section"><h3>Compilation et tests ${f ? `— ${esc(f.chemin)}` : ""}</h3>
+      ${!f ? `<p>Aucun fichier rendu pour cet exercice.</p>` : `
+      <p>${f.compile_ok ? `<span class="badge b-ok">compile</span>` : `<span class="badge b-ko">ne compile pas</span>`}
+         <span class="petit">${v.tests_ok}/${v.tests_total} tests réussis</span></p>
+      ${f.journal ? `<pre class="journal">${esc(f.journal)}</pre>` : ""}
+      <ul class="tests">${f.tests.map(t => `<li><span class="badge ${t.ok ? "b-ok" : "b-ko"}">${t.ok ? "OK" : "KO"}</span>
+        <div><div>${esc(t.nom)}</div>${t.detail ? `<div class="det">${esc(t.detail)}</div>` : ""}</div></li>`).join("")}</ul>`}
+    </div>
+    ${f ? `<div class="section"><h3>Indicateurs de qualité (indicatifs)</h3>
+      <div class="ligne"><span>Indentation <b>${q.indentation_pct} %</b> <span class="petit">(unité ${q.indentation_unite} esp.${q.tabs_et_espaces ? ", tabs et espaces mélangés" : ""} ; lignes surlignées)</span></span>
+      <span>Noms explicites <b>${q.noms_pct} %</b> ${q.noms_douteux.length ? `<span class="petit">douteux : ${esc(q.noms_douteux.join(", "))}</span>` : ""}</span></div></div>
+    <div class="section"><h3>Source</h3><div class="code"><table>${colorer(f.source).map((l, i) =>
+      `<tr class="${ecarts.has(i+1) ? "ecart" : ""}"><td class="ln" title="${esc(titreEcart.get(i+1) || "")}">${i+1}</td><td>${l || " "}</td></tr>`).join("")}</table></div></div>` : ""}
+    `}
+    ${exo === "_etudiant" ? `<div class="section"><h3>Étudiant</h3>
+      <div class="form">
+        <label>Pénalité</label><div class="ligne"><input type="number" step="0.25" min="0" id="fPen" value="${d.penalite || 0}">
+          <button type="button" id="fRetard" class="petit">retard (${fmt((etat.tableau.sujet.penalite_retard) || 0)})</button></div>
+        <label>Remarques</label><textarea id="fRem">${esc(d.remarques)}</textarea>
+        <span></span><div><button class="primaire" id="fEtuOk">Enregistrer</button></div>
+      </div>
+      <p class="petit">Remarques automatiques : ${esc(d.remarques_auto || "aucune")}</p>
+      <p class="petit">Dossier : ${esc(d.dossier)}</p></div>
+      <div class="section"><h3>Fichiers rendus</h3><ul>${d.fichiers.map(x => `<li>${esc(x.chemin)} → ${esc(x.exo || "non identifié")} ${x.retenu ? "" : "(non retenu)"}</li>`).join("") || "<li>aucun</li>"}</ul></div>` :
+      autres.length ? `<div class="section petit">Autres fichiers : ${autres.map(x => esc(x.chemin) + " (" + esc(x.exo || "?") + ")").join(", ")}</div>` : ""}
+  `;
+  document.querySelectorAll("[data-onglet]").forEach(b => b.onclick = () => { etat.onglet = b.dataset.onglet; dessinerDetail(); });
+  $("#btFermer").onclick = fermerDetail;
+  $("#btRecorriger").onclick = () => corriger([d.id]);
+  if (exo === "_etudiant") {
+    $("#fRetard").onclick = () => $("#fPen").value = etat.tableau.sujet.penalite_retard;
+    $("#fEtuOk").onclick = async () => { try { await api("/api/etudiant", { id: d.id, penalite: num($("#fPen").value) || 0, remarques: $("#fRem").value }); toast("Enregistré"); await rafraichir(); } catch (e) { erreur(e); } };
+    return;
+  }
+  const enregistrer = async valider => {
+    try {
+      const corps = { etudiant_id: d.id, exo, qualite: num($("#fQual").value), commentaire: $("#fComm").value, valide: valider };
+      const c = $("#fComp").value;
+      if (!v.compilation_auto || num(c) !== v.compilation) corps.compilation = num(c);
+      await api("/api/evaluation", corps);
+      toast(valider ? "Enregistré et validé" : "Enregistré");
+      await rafraichir();
+    } catch (e) { erreur(e); }
+  };
+  $("#fValider").onclick = () => enregistrer(true);
+  $("#fEnregistrer").onclick = () => enregistrer(false);
+  if ($("#fCompAuto")) $("#fCompAuto").onclick = async () => { try { await api("/api/evaluation", { etudiant_id: d.id, exo, compilation: "auto" }); await rafraichir(); } catch (e) { erreur(e); } };
+  $("#fComm").onkeydown = e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) enregistrer(true); };
+}
+function fermerDetail() { etat.selection = null; majHash(); $("#main").classList.remove("detail-ouvert"); document.querySelectorAll("tbody tr").forEach(tr => tr.classList.remove("actif")); }
+async function rafraichir() { await chargerGroupe(); }
+
+// ------------------------------------------------------------------ actions
+async function corriger(ids) {
+  try {
+    $("#btCorriger").disabled = true;
+    const { tache } = await api("/api/groupe/corriger", { sujet: etat.sujet, groupe: etat.groupe, etudiants: ids || null });
+    let t;
+    do { await new Promise(r => setTimeout(r, 400)); t = await api(`/api/tache?id=${tache}`);
+      $("#progression").textContent = t.total ? `${t.fait}/${t.total} — ${t.courant}` : "démarrage…"; } while (!t.fini);
+    $("#progression").textContent = "";
+    if (t.erreur) throw new Error(t.erreur);
+    toast(`${t.resultat.corriges} copie(s) compilée(s) et testée(s)`);
+    await chargerSujets();
+  } catch (e) { erreur(e); } finally { $("#btCorriger").disabled = false; }
+}
+$("#selSujet").onchange = e => { etat.sujet = e.target.value; etat.groupe = null; fermerDetail(); remplirGroupes(); };
+$("#selGroupe").onchange = e => { etat.groupe = e.target.value; fermerDetail(); chargerGroupe().catch(erreur); };
+$("#btCorriger").onclick = () => etat.groupe ? corriger(null) : toast("Aucun groupe");
+$("#btExporter").onclick = async () => {
+  if (!etat.groupe) return;
+  const url = `/api/export.csv?sujet=${encodeURIComponent(etat.sujet)}&groupe=${encodeURIComponent(etat.groupe)}`;
+  if (!window.tpnoteApi) { location.href = url; return; }
+  try { const f = await api(url);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(f.fichier_b64), c => c.charCodeAt(0))], { type: f.type }));
+    a.download = f.nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } catch (e) { erreur(e); }
+};
+$("#btImporter").onclick = () => { $("#impSujet").value = etat.sujet; $("#dlgImport").showModal(); };
+$("#impOk").onclick = async ev => {
+  ev.preventDefault();
+  try {
+    const sujet = $("#impSujet").value, groupe = $("#impGroupe").value.trim();
+    const src = window.tpnoteApi ? { source: window.tpnoteSourceImport } : { chemin: $("#impChemin").value.trim() };
+    if (window.tpnoteApi && !src.source) throw new Error("choisissez le dossier ou le .zip du dépôt");
+    const r = await api("/api/groupe/importer", { sujet, groupe, ...src });
+    $("#dlgImport").close(); toast(`${r.etudiants} étudiants importés`);
+    etat.sujet = sujet; etat.groupe = groupe; await chargerSujets(); await corriger(null);
+  } catch (e) { erreur(e); }
+};
+$("#btSujets").onclick = () => { dessinerSujets(); $("#dlgSujets").showModal(); };
+function dessinerSujets() {
+  $("#listeSujets").innerHTML = etat.sujets.map(s => `<div class="section"><b>${esc(s.titre)}</b> <span class="petit">(${esc(s.id)})</span>
+    <button type="button" data-verif="${esc(s.id)}">Vérifier sur les solutions</button>
+    <div class="petit">${s.exercices.map(e => `${esc(e.id)} : ${e.tests.statique.length} statiques, ${e.tests.execution.length} exécution, ${e.tests.unitaire.length} unitaires${e.tests_python ? " + tests Python" : ""}`).join(" · ")}</div></div>`).join("") || "<p>Aucun sujet.</p>";
+  document.querySelectorAll("[data-verif]").forEach(b => b.onclick = async () => {
+    const o = $("#verifSortie"); o.style.display = "block"; o.textContent = "Vérification…";
+    try { const v = await api("/api/sujet/verifier", { sujet: b.dataset.verif });
+      o.textContent = (v.ok ? "✔ tous les tests passent sur les solutions\n" : "✘ ÉCHEC\n") + v.exercices.map(e => `${e.exo} ${e.solution || ""} : ` +
+        (e.erreur || `compile=${e.compile} tests=${e.tests} identifié=${e.identifie_comme}` + (e.journal ? "\n" + e.journal : "") + e.echecs.map(t => `\n   KO ${t.nom} — ${t.detail}`).join(""))).join("\n");
+    } catch (e) { o.textContent = e.message; }
+  });
+}
+$("#nsOk").onclick = async () => {
+  try { const r = await api("/api/sujet/nouveau", { id: $("#nsId").value.trim(), titre: $("#nsTitre").value, exercices: +$("#nsExos").value });
+    toast("Sujet créé : " + r.dossier); await chargerSujets(); dessinerSujets(); } catch (e) { erreur(e); }
+};
+document.addEventListener("keydown", e => {
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName) || document.querySelector("dialog[open]")) return;
+  if (e.key === "Escape") fermerDetail();
+  if ((e.key === "j" || e.key === "k") && etat.tableau) {
+    const ids = etat.tableau.etudiants.filter(visible).map(l => l.id);
+    if (!ids.length) return;
+    let i = ids.indexOf(etat.selection);
+    i = i < 0 ? 0 : Math.max(0, Math.min(ids.length - 1, i + (e.key === "j" ? 1 : -1)));
+    ouvrirDetail(ids[i]);
+  }
+});
+if (window.TPNOTE_NAVIGATEUR) window.addEventListener("tpnote-pret", () => chargerSujets(false).catch(erreur));
+else chargerSujets(false).catch(erreur);
+</script>
+</body>
+</html>

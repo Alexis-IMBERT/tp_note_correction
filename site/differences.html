@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tpnote — différences avec fpc natif</title>
+<style>
+body { font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 860px; margin: 32px auto; padding: 0 16px; color: #1d2433; }
+code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+th, td { border: 1px solid #dde2e8; padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: #f2f4f7; }
+.impact { font-weight: 600; }
+.fort { color: #c62f2f; } .moyen { color: #b7791f; } .faible { color: #1f8a4c; }
+@media (prefers-color-scheme: dark) { body { background: #14171c; color: #e4e8ee; } th { background: #1c2027; } th, td { border-color: #2e343e; } a { color: #7aa2ff; } }
+</style>
+</head>
+<body>
+<h1>Compilateur du site : différences avec fpc natif</h1>
+<p>Le site compile les copies avec <b>Free Pascal compilé en WebAssembly</b> : le vrai compilateur FPC
+(branche <code>main</code>, version 3.3.1, commit dans <a href="fpc/FPC_COMMIT"><code>fpc/FPC_COMMIT</code></a>)
+qui produit des programmes pour la cible <code>wasm32-wasip1</code>, exécutés dans le navigateur.
+La référence habituelle est <b>fpc 3.2.2 sur Linux/macOS 64 bits</b> (commande <code>tpnote</code> et salles de TP).</p>
+<p>Même analyse syntaxique et sémantique, mêmes messages : sur les programmes faux testés (erreurs de type,
+<code>read</code> d'un type non lisible, qualificatif illégal…), le message, la ligne et la colonne sont identiques.
+Les différences viennent de la cible <b>32 bits</b> et de l'exécution dans le navigateur.
+En cas de doute sur une copie, la recompiler avec la CLI (<code>tpnote groupe corriger</code>) : elle utilise fpc natif
+et écrit dans le même dossier.</p>
+
+<h2>Différences constatées</h2>
+<table>
+<tr><th>Cas</th><th>fpc natif (64 bits)</th><th>Site (WebAssembly 32 bits)</th><th>Impact en TP</th></tr>
+<tr><td>Produit de deux <code>longint</code> affecté à un <code>int64</code> :<br><code>r := a * b</code> avec <code>a = b = 100000</code></td>
+  <td><code>10000000000</code> (calcul fait en 64 bits)</td><td><code>1410065408</code> (dépassement 32 bits)</td>
+  <td class="impact moyen">Rare : seulement si un calcul intermédiaire dépasse 2 147 483 647</td></tr>
+<tr><td><code>SizeInt</code>, <code>NativeInt</code>, <code>PtrInt</code>, <code>SizeOf(pointer)</code></td><td>64 bits, 8 octets</td><td>32 bits, 4 octets</td>
+  <td class="impact faible">Rare en I1</td></tr>
+<tr><td>Message d'erreur de type qui cite l'entier « natif »</td><td><code>expected "Int64"</code></td><td><code>expected "LongInt"</code></td>
+  <td class="impact faible">Même erreur, même position</td></tr>
+<tr><td><code>extended</code></td><td>réel 80 bits (10 octets), <code>writeln</code> affiche 20 chiffres</td><td>identique à <code>double</code> (8 octets, 17 chiffres)</td>
+  <td class="impact faible"><code>real</code> et <code>double</code> sont identiques des deux côtés</td></tr>
+<tr><td>Division entière par zéro</td><td><code>Runtime error 200</code></td><td>arrêt « divide by zero »</td>
+  <td class="impact faible">Compté comme plantage dans les deux cas ; la sortie affichée avant est conservée</td></tr>
+<tr><td>Récursion très profonde</td><td>plantage vers ~100 000 à 1 000 000 d'appels (pile de 8 Mo)</td><td>plantage vers ~10 000 à 50 000 appels</td>
+  <td class="impact moyen">Une récursion correcte sur de petites valeurs passe ; une récursion infinie plante dans les deux cas</td></tr>
+<tr><td><code>random</code> après <code>randseed := 42</code></td><td>suite de fpc 3.2.2</td><td>autre suite (générateur changé dans FPC 3.3)</td>
+  <td class="impact faible">Ne pas écrire de test qui attend une valeur aléatoire précise</td></tr>
+<tr><td><code>uses crt</code></td><td>unité crt complète</td><td>unité <b>crt minimale</b> fournie par le site : <code>ClrScr</code>, <code>GotoXY</code>, <code>TextColor</code>… sans effet,
+  <code>Delay</code> n'attend pas, <code>ReadKey</code> lit un caractère de l'entrée</td>
+  <td class="impact faible">Les programmes avec <code>uses crt</code> compilent et s'exécutent</td></tr>
+<tr><td>Autres unités</td><td>toutes celles installées</td><td><code>sysutils</code>, <code>math</code>, <code>strutils</code>, <code>dateutils</code>, <code>classes</code>,
+  <code>dos</code>, <code>strings</code>… (rtl et rtl-objpas) + crt ; pas de <code>graph</code>, <code>keyboard</code>, <code>video</code></td>
+  <td class="impact faible">Message « Cannot open file … » si une unité manque</td></tr>
+<tr><td>Fichiers (<code>assign</code>, <code>reset</code>, <code>rewrite</code>)</td><td>dossier courant de la copie</td><td>aucun fichier accessible au programme</td>
+  <td class="impact fort">Un sujet qui lit ou écrit des fichiers doit être corrigé avec la CLI</td></tr>
+<tr><td>Timeout (boucle infinie)</td><td>2 s par exécution (réglable dans <code>sujet.toml</code>)</td><td>idem ; le programme tourne dans un Worker arrêté au bout du délai</td>
+  <td class="impact faible">Aucun</td></tr>
+</table>
+
+<h2>Identique</h2>
+<ul>
+<li><code>integer</code> (16 bits, mode fpc), <code>longint</code>, <code>int64</code>, <code>byte</code>, <code>real</code>/<code>double</code>, <code>string</code>, <code>char</code>, <code>boolean</code>, tableaux, enregistrements.</li>
+<li>Dépassements sans contrôle (<code>32767 + 1 = -32768</code>), <code>div</code>/<code>mod</code> négatifs, <code>round</code> (arrondi au pair), <code>trunc</code>, affichage des réels (<code>writeln(x)</code>, <code>x:0:2</code>).</li>
+<li>Lecture au clavier (<code>readln</code>) : les lignes de l'entrée du test sont envoyées sur l'entrée standard, comme avec fpc natif.</li>
+<li>Avertissements et notes de compilation (<code>-vewnh</code>).</li>
+</ul>
+<p>Comparaison faite le 1er janvier 2027 entre fpc 3.2.2 (Linux x86_64) et FPC 3.3.1 wasm32-wasip1 ;
+le test de bout en bout du dépôt (<code>tests/site/e2e.mjs</code>) vérifie notamment <code>uses crt</code>, le timeout et la synchronisation avec la CLI.</p>
+<p><a href="./">← Retour au site</a></p>
+</body>
+</html>

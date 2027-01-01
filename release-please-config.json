@@ -1,0 +1,15 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "python",
+      "package-name": "tpnote",
+      "changelog-path": "CHANGELOG.md",
+      "bump-minor-pre-major": true,
+      "extra-files": [
+        "tpnote/__init__.py",
+        { "type": "toml", "path": "pyproject.toml", "jsonpath": "$.project.version" }
+      ]
+    }
+  }
+}

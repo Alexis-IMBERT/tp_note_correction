@@ -1,0 +1,35 @@
+# Construit Free Pascal WebAssembly (compilateur + unités) pour une version du dépôt.
+# Long (~15 min) la première fois, puis en cache tant que fpc-wasm/ ne change pas.
+name: fpc-wasm
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit, branche ou tag du dépôt"
+        type: string
+        default: ""
+      artefact:
+        type: string
+        default: fpc-wasm
+
+jobs:
+  construire:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - id: cache
+        uses: actions/cache@v6
+        with:
+          path: site/fpc
+          key: fpc-wasm-${{ hashFiles('fpc-wasm/**') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update -q && sudo apt-get install -y -q fpc
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: TRAVAIL=$RUNNER_TEMP/fpc SORTIE=$PWD/site/fpc fpc-wasm/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artefact }}
+          path: site/fpc
+          retention-days: 7

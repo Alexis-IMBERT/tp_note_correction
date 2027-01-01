@@ -22,22 +22,23 @@ const pret = demarrer();
 
 // --------------------------------------------------------- dossier local
 // Signature des fichiers partagés avec la CLI : si elle change, quelqu'un d'autre a écrit
-// dans le dossier (CLI, autre onglet) et on recharge avant de lire ou d'écrire.
+// dans le dossier (CLI, autre onglet) et on remonte le dossier avant de lire ou d'écrire
+// (sinon syncfs() réécrirait sur le disque des versions périmées).
+// Surveillés : tpnote.db, sujets/ et depots/ (nombre, taille et date de tous les fichiers).
+async function parcourir(h, chemin, parties) {
+  for await (const [nom, e] of h.entries()) {
+    if (e.kind === "directory") { if (nom !== "__pycache__") await parcourir(e, `${chemin}${nom}/`, parties); continue; }
+    const f = await e.getFile();
+    parties.push(`${chemin}${nom}:${f.size}:${f.lastModified}`);
+  }
+}
 async function lireSignature() {
   const parties = [];
-  for (const nom of ["tpnote.db"]) {
-    try { const f = await (await dossier.getFileHandle(nom)).getFile(); parties.push(`${nom}:${f.size}:${f.lastModified}`); }
-    catch { parties.push(`${nom}:absent`); }
+  try { const f = await (await dossier.getFileHandle("tpnote.db")).getFile(); parties.push(`tpnote.db:${f.size}:${f.lastModified}`); }
+  catch { parties.push("tpnote.db:absent"); }
+  for (const d of ["sujets", "depots"]) {
+    try { await parcourir(await dossier.getDirectoryHandle(d), d + "/", parties); } catch { parties.push(d + ":absent"); }
   }
-  try {
-    const sujets = await dossier.getDirectoryHandle("sujets");
-    for await (const [nom, h] of sujets.entries()) {
-      if (h.kind !== "directory") continue;
-      try { const f = await (await h.getFileHandle("sujet.toml")).getFile(); parties.push(`${nom}:${f.lastModified}`); }
-      catch { parties.push(nom); }
-      try { const f = await (await h.getFileHandle("tests.py")).getFile(); parties.push(`${nom}/t:${f.lastModified}`); } catch {}
-    }
-  } catch {}
   return parties.sort().join("|");
 }
 

@@ -22,25 +22,21 @@ git -C src checkout -q FETCH_HEAD
 if [ ! -x inst/lib/fpc/3.3.1/ppcrosswasm32 ]; then
   rm -rf croise && cp -r src croise
   make -C croise -j"$(nproc)" clean all OS_TARGET=wasip1 CPU_TARGET=wasm32 BINUTILSPREFIX= OPT="-O-" PP=fpc > croise.log 2>&1
+  test -x croise/compiler/ppcrosswasm32 || { tail -40 croise.log; exit 1; }
   make -C croise crossinstall OS_TARGET=wasip1 CPU_TARGET=wasm32 INSTALL_PREFIX="$TRAVAIL/inst" >> croise.log 2>&1
 fi
 UNITES="$TRAVAIL/inst/lib/fpc/3.3.1/units/wasm32-wasip1"
 
-# 2) le compilateur lui-même en WebAssembly (l'échec final du « cycle » est attendu :
-#    le makefile essaie d'exécuter ppcwasm32.wasm comme un programme natif)
-if [ ! -f natif/compiler/ppcwasm32.wasm ]; then
-  rm -rf natif && cp -r src natif
-  make -C natif -j"$(nproc)" all OS_TARGET=wasip1 CPU_TARGET=wasm32 BINUTILSPREFIX= \
-    OPT="-O- -g- -CTbfexceptions -CTsaturatingfloattoint" PP="$(command -v ppcx64)" > natif.log 2>&1 || true
-  test -f natif/compiler/ppcwasm32.wasm || { tail -40 natif.log; exit 1; }
-fi
+# 2) le compilateur lui-même en WebAssembly : le « make all » croisé ci-dessus le produit aussi
+#    (compiler/ppcwasm32.wasm, compilateur FPC exécutable sous WASI)
+test -f croise/compiler/ppcwasm32.wasm || { tail -40 croise.log; exit 1; }
 
 # 3) unité crt minimale
 mkdir -p crt
 "$TRAVAIL/inst/lib/fpc/3.3.1/ppcrosswasm32" -Twasip1 -O- -Ur -FU"$TRAVAIL/crt" -Fu"$UNITES/rtl" "$ICI/crt.pas" > /dev/null
 
 # 4) paquet pour le site
-cp natif/compiler/ppcwasm32.wasm "$SORTIE/ppcwasm32.wasm"
+cp croise/compiler/ppcwasm32.wasm "$SORTIE/ppcwasm32.wasm"
 python3 "$ICI/paquet.py" "$SORTIE/unites.bin.gz" \
   "rtl=$UNITES/rtl" "rtl-objpas=$UNITES/rtl-objpas" "crt=$TRAVAIL/crt"
 echo "$FPC_COMMIT" > "$SORTIE/FPC_COMMIT"

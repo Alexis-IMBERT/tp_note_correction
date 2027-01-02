@@ -261,3 +261,70 @@ def test_tests_ajustables_refus(atelier, type_, test, message):
     with pytest.raises(ValueError, match=message):
         atelier.modifier_test("demo", "exo1", type_, test=test)
     assert not (atelier.sujet("demo").dossier / "tests.toml").exists()
+
+
+def test_second_depot_et_renommage(groupe, tmp_path):
+    """Deux dépôts Moodle sur le même sujet ; on nomme les groupes au moment d'ajouter le second."""
+    from tpnote.api import router
+    at = groupe
+    alice = ligne(at.tableau_groupe("demo", "C"), "MARTIN")
+    at.evaluer(alice["id"], "exo1", qualite=5, commentaire="à revoir")
+    with pytest.raises(FileExistsError, match="existe déjà"):            # pas de fusion silencieuse de deux dépôts
+        router(at, "POST", "/api/groupe/importer", {}, {"sujet": "demo", "groupe": "C", "chemin": str(tmp_path)})
+    router(at, "POST", "/api/groupe/renommer", {}, {"sujet": "demo", "groupe": "C", "nouveau": "Groupe_B"})
+    router(at, "POST", "/api/groupe/importer", {}, {"sujet": "demo", "groupe": "Groupe_A",
+                                                    "chemin": str(faux_depot(tmp_path / "second"))})
+    gs = {g["nom"]: g["etudiants"] for g in router(at, "GET", "/api/sujets", {}, {})[0]["groupes"]}
+    assert gs == {"Groupe_A": 4, "Groupe_B": 4}
+    assert not (at.racine / "depots/demo/C").exists() and (at.racine / "depots/demo/Groupe_B").is_dir()
+    b = at.tableau_groupe("demo", "Groupe_B")
+    a = at.etudiant(ligne(b, "MARTIN")["id"])
+    assert a["exos"]["exo1"]["commentaire"] == "à revoir" and a["dossier"].startswith("depots/demo/Groupe_B/")
+    at.corriger_groupe("demo", "Groupe_B", [a["id"]])                      # les copies sont retrouvées
+    assert at.etudiant(a["id"])["exos"]["exo1"]["compile"]
+    with pytest.raises(FileExistsError):
+        at.renommer_groupe("demo", "Groupe_A", "Groupe_B")
+    with pytest.raises(ValueError):
+        at.renommer_groupe("demo", "Groupe_A", "../x")
+    # casse : même dossier sur macOS / Windows -> refusé, sauf renommage du groupe lui-même
+    for chemin in ("groupe_b", "GROUPE_B"):
+        with pytest.raises(FileExistsError, match="casse"):
+            router(at, "POST", "/api/groupe/importer", {}, {"sujet": "demo", "groupe": chemin, "chemin": str(tmp_path),
+                                                            "remplacer": True})
+        with pytest.raises(FileExistsError, match="casse"):
+            at.importer_groupe("demo", chemin, tmp_path)
+    with pytest.raises(FileExistsError, match="casse"):
+        at.renommer_groupe("demo", "Groupe_A", "groupe_b")
+    at.renommer_groupe("demo", "Groupe_B", "groupe_b")
+    assert (at.racine / "depots/demo/groupe_b").is_dir() and at.etudiant(a["id"])["dossier"].startswith("depots/demo/groupe_b/")
+    at.renommer_groupe("demo", "groupe_b", "Groupe_B")
+    # un test ajusté est relancé sur les deux groupes
+    at.corriger_groupe("demo", "Groupe_A")
+    r = at.modifier_test("demo", "exo2", "statique", test={"nom": "readln", "motif": r"\breadln\b"})
+    assert r["copies"] == 8 and r["fichiers"] == 6
+
+
+def test_tests_ajustables_robustesse(groupe, monkeypatch):
+    at = groupe
+    # id d'exercice non « nu » en TOML : clé entre guillemets
+    toml = at.sujet("demo").dossier / "sujet.toml"
+    toml.write_text(toml.read_text().replace('id = "exo2"', 'id = "exo 2"'))
+    at.modifier_test("demo", "exo 2", "statique", test={"nom": "readln", "motif": r"\breadln\b"})
+    assert [t["nom"] for t in at.sujet("demo").exercice("exo 2").statique][-1] == "readln"
+    # relance interrompue : tests.toml et résultats reviennent à l'état d'avant
+    avant_toml = (at.sujet("demo").dossier / "tests.toml").read_bytes()
+    avant = _resultats(at, "demo")
+    import tpnote.service as service
+    vrai, n = service.evaluer_tests, [0]
+
+    def panne(*a, **k):
+        n[0] += 1
+        if n[0] == 2:
+            raise OSError("disque plein")
+        return vrai(*a, **k)
+    monkeypatch.setattr(service, "evaluer_tests", panne)
+    with pytest.raises(OSError):
+        at.modifier_test("demo", "exo1", "statique", test={"nom": "readln1", "motif": r"\breadln\b"})
+    monkeypatch.setattr(service, "evaluer_tests", vrai)
+    assert (at.sujet("demo").dossier / "tests.toml").read_bytes() == avant_toml
+    assert _resultats(at, "demo") == avant

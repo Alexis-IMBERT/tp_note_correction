@@ -27,7 +27,10 @@ def router(at: Atelier, m: str, chemin: str, q: dict, d: dict):
     if chemin == "/api/etudiant":
         return at.maj_etudiant(int(d["id"]), d.get("penalite"), d.get("remarques"))
     if chemin == "/api/groupe/importer":
+        verifier_nouveau_groupe(at, d)
         return at.importer_groupe(d["sujet"], d["groupe"], d["chemin"])
+    if chemin == "/api/groupe/renommer":
+        return at.renommer_groupe(d["sujet"], d["groupe"], d["nouveau"])
     if chemin == "/api/groupe/corriger":
         return at.corriger_groupe(d["sujet"], d["groupe"], d.get("etudiants"))
     if chemin == "/api/groupe/importer-notes":
@@ -47,3 +50,15 @@ def modifier_test(at: Atelier, d: dict, progression=None):
     idx = d.get("index")
     return at.modifier_test(d["sujet"], d["exo"], d["type"], None if idx is None else int(idx),
                             d.get("test"), progression)
+
+
+def verifier_nouveau_groupe(at: Atelier, d: dict) -> None:
+    """Depuis l'interface, importer dans un groupe existant fusionnerait deux dépôts : il faut le demander."""
+    nom = d["groupe"].strip()
+    for g in at.base.groupes_homonymes(d["sujet"], nom):
+        if g["nom"] != nom:
+            raise FileExistsError(f"le groupe {g['nom']} existe déjà (seule la casse diffère de « {nom} ») : "
+                                  "choisissez un autre nom")
+    if at.base.groupe(d["sujet"], nom) and not d.get("remplacer"):
+        raise FileExistsError(f"le groupe {d['groupe']} existe déjà pour ce sujet : choisissez un autre nom, "
+                              "ou cochez « mettre à jour ce groupe » (notes et commentaires conservés)")

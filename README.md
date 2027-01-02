@@ -65,6 +65,11 @@ Reprendre des notes déjà saisies (ex. `notes_indicatives_groupe_C.csv`) :
    Sans tests, chaque fichier est rattaché à un exercice par son nom (« exo1 », « ex2 », « Exercice 1 »…), sinon par un
    mot-clé de son code, sinon par élimination ; les `.o` et exécutables sont ignorés. Des tests s'ajoutent ensuite
    au fil de la correction (voir « Ajuster les tests pendant la correction »).
+   **Plusieurs groupes** : pour un autre dépôt du même TP (autre groupe), ouvrez ce dépôt et choisissez le même dossier
+   de travail, ou utilisez « + Ajouter un groupe ». Le site propose d'ajouter le dépôt au sujet existant et de nommer
+   à ce moment-là le nouveau groupe et ceux déjà importés (renommage : notes et commentaires suivent, le dossier
+   `depots/<sujet>/<groupe>/` est renommé). Un nom déjà pris est refusé, sauf « mettre à jour ce groupe ».
+   Les groupes d'un sujet partagent ses exercices et ses tests.
 3. Les dossiers ouverts sont retenus (IndexedDB du navigateur) : « Récents » les rouvre en un clic
    (le navigateur redemande l'autorisation d'accès).
 

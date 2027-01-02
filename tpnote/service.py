@@ -183,7 +183,8 @@ class Atelier:
     # --------------------------------------------------------------- groupes
     def groupes(self, sujet_id: str | None = None) -> list[dict]:
         if sujet_id:
-            return self.base.q("SELECT * FROM groupes WHERE sujet=? ORDER BY nom", (sujet_id,))
+            return self.base.q("SELECT g.*, (SELECT COUNT(*) FROM etudiants e WHERE e.groupe_id = g.id) AS etudiants "
+                               "FROM groupes g WHERE sujet=? ORDER BY nom", (sujet_id,))
         return self.base.q("SELECT * FROM groupes ORDER BY sujet, nom")
 
     def _groupe(self, sujet_id: str, groupe: str) -> dict:
@@ -198,6 +199,9 @@ class Atelier:
         self.sujet(sujet_id)
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", groupe):
             raise ValueError("nom de groupe : lettres, chiffres, - _ . uniquement")
+        autres = [g["nom"] for g in self.base.groupes_homonymes(sujet_id, groupe) if g["nom"] != groupe]
+        if autres:                            # même dossier sur un système de fichiers insensible à la casse
+            raise FileExistsError(f"le groupe {autres[0]} existe déjà (seule la casse diffère de « {groupe} »)")
         source = Path(source).expanduser()
         if not source.exists():
             raise FileNotFoundError(source)
@@ -226,6 +230,42 @@ class Atelier:
             self.base.etudiant_id(gid, nc, nom, prenom, str(d.relative_to(self.racine)))
             n += 1
         return dict(sujet=sujet_id, groupe=groupe, etudiants=n, dossier=str(dest))
+
+    def renommer_groupe(self, sujet_id: str, groupe: str, nouveau: str) -> dict:
+        """Renomme un groupe : base (étudiants, notes et commentaires suivent) et dossier depots/<sujet>/<groupe>/."""
+        nouveau = nouveau.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", nouveau):
+            raise ValueError("nom de groupe : lettres, chiffres, - _ . uniquement")
+        g = self._groupe(sujet_id, groupe)
+        if nouveau == groupe:
+            return dict(sujet=sujet_id, groupe=nouveau)
+        casse = nouveau.lower() == groupe.lower()      # « b » -> « B » : même dossier sur macOS / Windows
+        if [h for h in self.base.groupes_homonymes(sujet_id, nouveau) if h["id"] != g["id"]]:
+            raise FileExistsError(f"le groupe {nouveau} existe déjà pour ce sujet (casse comprise)")
+        base = self.racine / "depots" / sujet_id
+        avant, apres = base / groupe, base / nouveau
+        if apres.exists() and not casse:
+            raise FileExistsError(f"le dossier {apres.relative_to(self.racine)} existe déjà")
+        if avant.exists():
+            if casse:                                  # en deux temps, valable que la casse compte ou non
+                tmp = base / f".renommage-{g['id']}"
+                avant.rename(tmp)
+                tmp.rename(apres)
+            else:
+                avant.rename(apres)
+        pa, pn = str(avant.relative_to(self.racine)) + "/", str(apres.relative_to(self.racine)) + "/"
+        try:
+            with self.base._verrou, self.base.cx:
+                self.base.cx.execute("UPDATE groupes SET nom=? WHERE id=?", (nouveau, g["id"]))
+                for e in self.base.cx.execute("SELECT id, dossier FROM etudiants WHERE groupe_id=?", (g["id"],)).fetchall():
+                    if e["dossier"].startswith(pa):
+                        self.base.cx.execute("UPDATE etudiants SET dossier=? WHERE id=?",
+                                             (pn + e["dossier"][len(pa):], e["id"]))
+        except Exception:
+            if apres.exists() and not avant.exists():
+                apres.rename(avant)                       # la base n'a pas changé : on remet le dossier
+            raise
+        return dict(sujet=sujet_id, groupe=nouveau)
 
     def corriger_groupe(self, sujet_id: str, groupe: str, etudiants: list[int] | None = None,
                         progression: Callable[[int, int, str], None] | None = None,
@@ -345,13 +385,27 @@ class Atelier:
         else:
             liste.pop(index)
         ajuste = lire_tests_ajustes(s.dossier)
+        fichier = s.dossier / "tests.toml"
+        avant = fichier.read_bytes() if fichier.exists() else None
         ajuste.setdefault(exo_id, {})[type_] = liste
         ecrire_tests_ajustes(s.dossier, ajuste)
-        s = self.sujet(sujet_id)
         retires = {(type_, ancien["nom"])} if ancien else set()
         change = (type_, test["nom"]) if test else None
-        return dict(sujet=sujet_id, exo=exo_id, type=type_, test=test,
-                    **self.relancer_tests(s, exo_id, change, retires, progression))
+        try:
+            r = self.relancer_tests(self.sujet(sujet_id), exo_id, change, retires, progression)
+        except Exception:
+            # relance interrompue : on revient aux tests d'avant, et aux résultats d'avant autant que possible
+            if avant is None:
+                fichier.unlink(missing_ok=True)
+            else:
+                fichier.write_bytes(avant)
+            try:
+                self.relancer_tests(self.sujet(sujet_id), exo_id, (type_, ancien["nom"]) if ancien else None,
+                                    {change} if change else set())
+            except Exception:
+                pass                          # « Compiler et tester » remettra tout d'aplomb
+            raise
+        return dict(sujet=sujet_id, exo=exo_id, type=type_, test=test, **r)
 
     def relancer_tests(self, s: Sujet, exo_id: str, change: tuple[str, str] | None,
                        retires: set[tuple[str, str]], progression=None) -> dict:
